@@ -5,7 +5,6 @@ import { ToolsMenu } from "@/components/tools-menu";
 import { instagramFollowCheckerPath, siteName, siteUrl } from "@/lib/site";
 import { FollowChecker } from "./follow-checker";
 import { FollowCheckerGuide } from "./follow-checker-guide";
-import "./instagram-checker.css";
 
 const name = "Instagram Follow Checker";
 const title = `${name} | Who Doesn’t Follow Back`;
@@ -39,7 +38,7 @@ const checkerJsonLd = {
 
 export default function InstagramFollowCheckerPage() {
   return (
-    <div className="instagram-checker portfolio mx-auto max-w-4xl px-5 sm:px-8">
+    <div className="portfolio mx-auto max-w-4xl px-5 sm:px-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(checkerJsonLd).replace(/</g, "\\u003c") }} />
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav aria-label="Site navigation" className="relative z-20 flex items-center justify-between gap-3 border-b border-border py-2 text-sm sm:py-3">

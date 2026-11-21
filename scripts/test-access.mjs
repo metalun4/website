@@ -65,6 +65,7 @@ try{
   const credentials=form(loginHtml,'name="mode"');credentials.set("mode","admin");credentials.set("email","admin@example.test");credentials.set("password","wrong");
   assert.equal(cookieOf(await post("/yks27/login",credentials)),undefined);credentials.set("password","test-password");
   const signedIn=await post("/yks27/login",credentials),admin=cookieOf(signedIn);assert.ok(admin);assert.match(signedIn.headers.get("set-cookie"),/HttpOnly/i);assert.match(signedIn.headers.get("set-cookie"),/Secure/i);
+  assert.deepEqual([...state.loginLimits], [300], "Self-hosted login uses only the global backstop");
   let html=await(await get("/yks27/admin",admin)).text();assert.match(html,/PDF’den deneme ekle/);assert.doesNotMatch(html,/name="turkce.correct"|name="pdf_url"/);
   const pinData=form(html,'name="label"');pinData.set("label","Test viewer");pinData.set("days","30");
   const pinHtml=await(await post("/yks27/admin",pinData,admin)).text(),pin=pinHtml.match(/<output[^>]*>(\d{10})<\/output>/)?.[1];assert.ok(pin);
@@ -123,7 +124,10 @@ try{
     const before=await studyRows();const failed=actionResult(await(await studyAction("saveStudyGroup",studyData(),admin)).text());assert.ok(failed.error);assert.ok(!failed.success);assert.deepEqual(await studyRows(),before);
   }finally{await db.exec("drop trigger reject_study_test on public.topic_group_study; drop function public.reject_study_test_write(); delete from public.topic_group_study;");}
   for(const cookie of ["",viewer]){const r=await upload("qksssu3nm_.pdf",cookie);assert.ok([200,303].includes(r.status));assert.ok(r.headers.get("x-action-redirect")?.startsWith(cookie ? "/yks27/tyt;" : `${loginTarget("/yks27/admin")};`));assert.equal(await examCount(),0);}
-  const preview=actionResult(await(await upload("qksssu3nm_.pdf",admin)).text()).preview;assert.equal(preview.exam.total_net,67.25);assert.equal(preview.questionCount,120);assert.ok(preview.receipt);assert.equal(await examCount(),0);assert.equal(Number((await db.query("select count(*) n from public.topics")).rows[0].n),0,"Preview creates no topics");
+  const previewResult = actionResult(await (await upload("qksssu3nm_.pdf", admin)).text());
+  assert.ok(previewResult.preview, previewResult.error);
+  const { preview } = previewResult;
+  assert.equal(preview.exam.total_net,67.25);assert.equal(preview.questionCount,120);assert.ok(preview.receipt);assert.equal(await examCount(),0);assert.equal(Number((await db.query("select count(*) n from public.topics")).rows[0].n),0,"Preview creates no topics");
   const forged=actionResult(await(await upload("u6krt_69xh.pdf",admin,"confirm",preview.receipt)).text());assert.match(forged.error,/Önizleme/);assert.equal(await examCount(),0);
   const confirmed=actionResult(await(await upload("qksssu3nm_.pdf",admin,"confirm",preview.receipt)).text());assert.match(confirmed.success,/120 soru/);assert.ok(confirmed.reviewTopics.length);assert.equal(await examCount(),1);
   assert.match(actionResult(await(await upload("qksssu3nm_.pdf",admin,"confirm",preview.receipt)).text()).success,/zaten kayıtlı/);assert.equal(await examCount(),1);
@@ -193,7 +197,7 @@ try{
   state.failDetail=true;const failed=await get(detailPath,viewer);assert.ok([200,500].includes(failed.status));const failedHtml=await failed.text();assert.doesNotMatch(failedHtml,/data-question=/);assert.match(failedHtml,/digest/);state.failDetail=false;
   const cancelledFile="5ade3e51cd986a20854fff3770ec091034061db5.pdf";
   assert.match(actionResult(await(await upload(cancelledFile,admin,"confirm",cancelledPreview.receipt)).text()).success,/120 soru/);
-  const cancelledRow=(await db.query("select id from public.exams where id<>$1",[row.id])).rows[0];
+  const cancelledRow=(await db.query("select id,name from public.exams where id<>$1",[row.id])).rows[0];
   const cancelledHtml=await(await get(`/yks27/tyt/${cancelledRow.id}`,viewer)).text();
   assert.equal([...cancelledHtml.matchAll(/data-question="/g)].length,120);
   assert.equal([...cancelledHtml.matchAll(/İptal · Doğru sayıldı<\/td>/g)].length,2);
@@ -211,6 +215,8 @@ try{
   if(process.env.YKS_PLAYWRIGHT_MODULE) {
     const { testDetailBrowser }=await import("./test-detail-browser.mjs");
     await testDetailBrowser({origin,cookie:viewer,detailPath,cancelledPath:`/yks27/tyt/${cancelledRow.id}`,expected,setFailure:value=>{state.failDetail=value;}});
+    const { testAdminBrowser }=await import("./test-admin-browser.mjs");
+    await testAdminBrowser({origin,cookie:admin,examId:cancelledRow.id,examName:cancelledRow.name});
   }
   await db.query("delete from public.exams where id=$1",[cancelledRow.id]);
   const remove=form(html,`value="${row.id}"`);assert.equal((await post("/yks27/admin",remove,viewer)).headers.get("location"),"/yks27/tyt");assert.equal(await examCount(),1);assert.equal((await post("/yks27/admin",remove)).headers.get("location"),loginTarget("/yks27/admin"));

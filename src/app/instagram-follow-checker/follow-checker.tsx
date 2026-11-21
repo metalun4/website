@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type Ref } from "react";
 import { CircleAlert, FileJson, GitCompareArrows, ShieldCheck } from "lucide-react";
+import { Button, portfolioButtonVariants } from "@/components/ui/button";
 import {
   compareInstagramExports,
   type InstagramComparison,
@@ -51,7 +52,10 @@ function FilePicker({ kind, selection, onSelect, inputRef }: {
         />
         <label
           htmlFor={fileInputId}
-          className="portfolio-button portfolio-button-secondary cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent"
+          className={portfolioButtonVariants({
+            variant: "outline",
+            className: "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent",
+          })}
         >
           <FileJson size={17} className="shrink-0 text-accent" aria-hidden="true" />
           {multiple ? "Choose follower files" : "Choose following file"}
@@ -175,24 +179,25 @@ export function FollowChecker() {
           <FilePicker kind="following" selection={following} onSelect={selectFiles} />
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 sm:px-6">
-          <button
+          <Button
+            appearance="portfolio"
             type="button"
-            className="portfolio-button portfolio-button-primary enabled:cursor-pointer"
             disabled={!canCompare}
             onClick={() => {
               if (canCompare) setComparison(compareInstagramExports(followers.data, following.data));
             }}
           >
             <GitCompareArrows size={17} aria-hidden="true" /> Compare
-          </button>
-          <button
+          </Button>
+          <Button
+            appearance="portfolio"
+            variant="outline"
             type="button"
-            className="portfolio-button portfolio-button-secondary enabled:cursor-pointer"
             disabled={!followers && !following}
             onClick={clear}
           >
             Clear
-          </button>
+          </Button>
           <p role="status" className="sr-only">
             {cleared && "Files and results cleared."}
             {comparison && `Comparison complete. ${comparison.notFollowingBack.length.toLocaleString("en")} accounts not following back.`}

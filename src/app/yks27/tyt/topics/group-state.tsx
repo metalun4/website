@@ -1,14 +1,26 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { topicGroupIds } from "@/lib/topic-stats";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { topicGroupIds, topicQuery, type TopicQueryParams } from "@/lib/topic-stats";
+import { useTopicNavigation } from "./topic-navigation";
 
-const GroupState = createContext<{ group: string; toggle: (id: string, open: boolean) => void } | null>(null);
+const GroupState = createContext<{
+  group: string;
+  toggle: (id: string, open: boolean) => void;
+  prepareNavigation: (href: string, id?: string) => void;
+} | null>(null);
 export const useGroupState = () => useContext(GroupState);
 
-export function GroupStateProvider({ searchGroups, children }: { searchGroups: string[]; children: ReactNode }) {
+export function GroupStateProvider({ searchGroups, renderedTopic, renderedQuestions, children }: {
+  searchGroups: string[];
+  renderedTopic: string;
+  renderedQuestions?: TopicQueryParams["questions"];
+  children: ReactNode;
+}) {
   const search = useSearchParams();
+  const prepareNavigation = useTopicNavigation(search, renderedTopic, renderedQuestions);
   // An explicit empty selection keeps search results closed across reloads.
   const group = search.has("group") ? topicGroupIds(search.getAll("group")).join(",") || "none" : searchGroups.join(",");
   function toggle(id: string, open: boolean) {
@@ -18,25 +30,13 @@ export function GroupStateProvider({ searchGroups, children }: { searchGroups: s
     next.set("group", [...ids].join(",") || "none");
     window.history.pushState(null, "", `${window.location.pathname}?${next}${window.location.hash}`);
   }
-  return <GroupState value={{ group, toggle }}>{children}</GroupState>;
+  return <GroupState value={{ group, toggle, prepareNavigation }}>{children}</GroupState>;
 }
 
-export function GroupStateInput() {
+export function TopicLink({ params, id, ...props }: { params: TopicQueryParams } & Omit<ComponentProps<typeof Link>, "href" | "onNavigate" | "scroll">) {
   const state = useGroupState();
-  return state?.group ? <input type="hidden" name="group" value={state.group} /> : null;
-}
-
-export function TopicFilterForm({ children }: { children: ReactNode }) {
-  const router = useRouter();
-  const search = useSearchParams();
-  return <form action="/yks27/tyt/topics" className="yks-filter-form" onSubmit={event => {
-    event.preventDefault();
-    const next = new URLSearchParams();
-    for (const [key, value] of new FormData(event.currentTarget)) {
-      if (typeof value === "string") next.append(key, value);
-    }
-    // A new search reveals its matches; other filter changes retain selection.
-    if ((next.get("q") ?? "").trim() !== (search.get("q") ?? "").trim()) next.delete("group");
-    router.push(`/yks27/tyt/topics?${next}`, { scroll: false });
-  }}>{children}</form>;
+  const group = state?.group ?? params.group;
+  const hash = params.topic ? "#konu-detayi" : "";
+  const href = `/yks27/tyt/topics${topicQuery({ ...params, group })}${hash}`;
+  return <Link {...props} id={id} href={href} scroll={!state} onNavigate={() => state?.prepareNavigation(href, id)} />;
 }

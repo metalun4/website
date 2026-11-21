@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { Table, TableCaption } from "@/components/ui/table";
 import { chartModel, chartValue, seriesPaint, type ChartModel, type ChartExam, type Series } from "./chart-model";
 import { dateLabel } from "./data";
 
@@ -36,16 +37,14 @@ const ChartTable = memo(function ChartTable({ title, exams, series, unit }: {
 }) {
   return <details className="mt-2 border-t border-border text-xs">
     <summary className="flex min-h-11 cursor-pointer items-center font-medium text-accent">Verileri tablo olarak göster</summary>
-    <div className="max-h-80 max-w-full overflow-auto pb-3" role="region" aria-label={`${title} veri tablosu`} tabIndex={0}>
-      <table className="w-full text-left">
-        <caption className="sr-only">{title}</caption>
-        <thead><tr><th scope="col" className="p-2">Deneme</th>{series.map(item => <th scope="col" key={item.label} className="p-2 text-right">{item.label}</th>)}</tr></thead>
-        <tbody>{exams.map((exam, index) => <tr key={exam.id} className="border-t border-border">
-          <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span></th>
-          {series.map(item => <td key={item.label} className="p-2 text-right whitespace-nowrap tabular-nums">{chartValue(item.values[index], unit)}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </div>
+    <Table className="text-left text-xs" containerProps={{ className: "max-h-80 overflow-auto pb-3", role: "region", "aria-label": `${title} veri tablosu`, tabIndex: 0 }}>
+      <TableCaption className="sr-only">{title}</TableCaption>
+      <thead><tr><th scope="col" className="p-2">Deneme</th>{series.map(item => <th scope="col" key={item.label} className="p-2 text-right">{item.label}</th>)}</tr></thead>
+      <tbody>{exams.map((exam, index) => <tr key={exam.id} className="border-t border-border">
+        <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span></th>
+        {series.map(item => <td key={item.label} className="p-2 text-right whitespace-nowrap tabular-nums">{chartValue(item.values[index], unit)}</td>)}
+      </tr>)}</tbody>
+    </Table>
   </details>;
 });
 

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { instagramProfileUrl, type InstagramComparison } from "@/lib/instagram-follow-checker";
 
 const pageSize = 50;
@@ -50,7 +52,7 @@ export function ComparisonResults({ comparison }: { comparison: InstagramCompari
           <label htmlFor="instagram-search" className="mt-4 block text-sm font-medium">Search usernames</label>
           <div className="relative mt-1 max-w-sm">
             <Search size={17} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-subtle" aria-hidden="true" />
-            <input
+            <Input
               id="instagram-search"
               type="search"
               value={query}
@@ -60,7 +62,7 @@ export function ComparisonResults({ comparison }: { comparison: InstagramCompari
               autoCorrect="off"
               spellCheck={false}
               placeholder="Enter a username"
-              className="min-h-12 w-full rounded-lg border border-subtle bg-surface py-2 ps-9 pe-3 text-base placeholder:text-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="h-auto min-h-12 border-subtle bg-surface py-2 ps-9 pe-3 transition-none placeholder:text-subtle focus-visible:border-subtle focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent md:text-base dark:bg-surface"
             />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -71,8 +73,12 @@ export function ComparisonResults({ comparison }: { comparison: InstagramCompari
             </p>
             {matches.length > pageSize && (
               <div className="flex gap-2" role="group" aria-label="Result pages">
-                <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="portfolio-button portfolio-button-secondary enabled:cursor-pointer">Previous</button>
-                <button type="button" disabled={end === matches.length} onClick={() => setPage(page + 1)} className="portfolio-button portfolio-button-secondary enabled:cursor-pointer">Next</button>
+                <Button appearance="portfolio" variant="outline" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  Previous
+                </Button>
+                <Button appearance="portfolio" variant="outline" type="button" disabled={end === matches.length} onClick={() => setPage(page + 1)}>
+                  Next
+                </Button>
               </div>
             )}
           </div>
