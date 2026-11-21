@@ -1,0 +1,110 @@
+// Optional browser QA against the disposable fixtures from test:access.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+
+export async function testAdminBrowser({ origin, cookie, examId, examName }) {
+  const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE);
+  const browser = await chromium.launch({ headless: true, channel: "msedge" });
+  const firstSubmission = Promise.withResolvers();
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 320, height: 800 },
+      colorScheme: "dark",
+      reducedMotion: "reduce",
+    });
+    const [name, value] = cookie.split("=");
+    await context.addCookies([{ name, value, url: origin, httpOnly: true }]);
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+
+    let posts = 0;
+    await page.route("**/yks27/admin", async route => {
+      if (route.request().method() === "POST") {
+        posts += 1;
+        if (posts === 1) await firstSubmission.promise;
+        if (posts === 2) return route.abort("connectionreset");
+      }
+      await route.continue();
+    });
+    await page.goto(origin + "/yks27/admin");
+
+    const pinTriggerName = "Test viewer: Erişimi iptal et";
+    const pinTrigger = page.getByRole("button", { name: pinTriggerName, exact: true });
+    await pinTrigger.press("Enter");
+    const pinDialog = page.getByRole("alertdialog", { name: "İzleyici erişimi iptal edilsin mi?" });
+    await pinDialog.waitFor();
+    assert.match(await pinDialog.innerText(), /Test viewer adlı PIN ve bu PIN ile açılan oturumlar iptal edilecek/);
+    await page.waitForFunction(() => document.activeElement?.textContent === "Vazgeç");
+    await page.keyboard.press("Escape");
+    await pinDialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(label => document.activeElement?.getAttribute("aria-label") === label, pinTriggerName);
+    assert.equal(posts, 0, "Escape closes without submitting the PIN form");
+
+    const examTriggerName = `${examName}: Denemeyi sil`;
+    const examTrigger = page.getByRole("button", { name: examTriggerName, exact: true });
+    const formId = await examTrigger.evaluate(button => button.form.getAttribute("id"));
+    assert.ok(formId, "The confirmation button can target the server-rendered form");
+    const idInput = page.locator(`form[id="${formId}"] input[name="id"]`);
+    await examTrigger.evaluate(button => button.form.requestSubmit());
+    assert.equal(posts, 0, "The closed form has no implicit destructive submission");
+
+    await examTrigger.press("Enter");
+    const examDialog = page.getByRole("alertdialog", { name: "Deneme silinsin mi?" });
+    await examDialog.waitFor();
+    assert.ok((await examDialog.innerText()).includes(examName));
+    assert.match(await examDialog.innerText(), /soru sonuçları kalıcı olarak silinecek/);
+    assert.ok(await examDialog.evaluate(dialog => {
+      const bounds = dialog.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && Boolean(dialog.closest(".yks"));
+    }), "The modal fits a 320px viewport and inherits the YKS theme");
+    await page.waitForFunction(() => document.activeElement?.textContent === "Vazgeç");
+    await page.keyboard.press("Enter");
+    await examDialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(label => document.activeElement?.getAttribute("aria-label") === label, examTriggerName);
+    assert.equal(posts, 0, "Enter on the initially focused cancel button leaves the record intact");
+
+    await examTrigger.press("Enter");
+    const confirm = examDialog.getByRole("button", { name: "Denemeyi sil", exact: true });
+    await confirm.waitFor();
+    await idInput.evaluate(input => { input.value = "invalid-id-for-retry"; });
+    await confirm.evaluate(button => {
+      button.form.requestSubmit(button);
+      button.form.requestSubmit(button);
+    });
+    await examDialog.getByRole("status").filter({ hasText: "Deneme siliniyor…" }).waitFor();
+    assert.equal(await confirm.isDisabled(), true, "Pending confirmation is disabled");
+    firstSubmission.resolve();
+    await examDialog.getByRole("alert").filter({ hasText: "Geçersiz kayıt." }).waitFor();
+    assert.equal(await confirm.isEnabled(), true, "The same dialog offers a retry after failure");
+
+    await idInput.evaluate((input, id) => { input.value = id; }, examId);
+    await confirm.click();
+    await examDialog.getByRole("alert").filter({ hasText: "İşlem tamamlanmış olabilir." }).waitFor();
+    assert.equal(await confirm.isEnabled(), true, "A network interruption offers a retry");
+    await examDialog.getByRole("button", { name: "Vazgeç" }).click();
+    await examDialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(label => document.activeElement?.getAttribute("aria-label") === label, examTriggerName);
+
+    await examTrigger.press("Enter");
+    await confirm.click();
+    await examDialog.waitFor({ state: "hidden" });
+    await examTrigger.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.id === "exam-records-heading");
+    assert.equal(posts, 3, "Two rapid submissions produce one request, followed by one request per retry");
+
+    await page.getByRole("button", { name: /: Denemeyi sil$/ }).first().press("Enter");
+    await context.clearCookies();
+    await confirm.click();
+    await page.waitForURL(url => url.pathname === "/yks27/login" && url.searchParams.get("returnTo") === "/yks27/admin");
+    assert.equal(posts, 4, "A confirmation after session loss preserves the server action redirect");
+    assert.deepEqual(pageErrors, [], "No hydration or browser exceptions in the destructive flows");
+    console.log("PASS: admin alert dialogs, server and network failure recovery, duplicate submission guard, focus recovery, and auth redirect.");
+  } finally {
+    firstSubmission.resolve();
+    await browser.close();
+  }
+}

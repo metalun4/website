@@ -9,7 +9,7 @@ import {
   combineTopics, compareTopics, readPerformance, topicMetrics, topicQuery,
   type CountedTopic,
 } from "../src/lib/topic-stats";
-import { buildTopicView, parseTopicAnalysis, type TopicAnalysis } from "../src/lib/topic-view";
+import { buildTopicView, isMissedQuestion, parseTopicAnalysis, type TopicAnalysis } from "../src/lib/topic-view";
 import { fixtureReport } from "./fixtures";
 
 const topic = (patch: Partial<CountedTopic> & Pick<CountedTopic, "id" | "name" | "examIds">): CountedTopic => ({
@@ -47,6 +47,8 @@ test("topic metrics keep success, attempt, and accuracy distinct", () => {
   assert.deepEqual(compareTopics("performance", { name: "Boş", metrics: topicMetrics({ valid: 0, correct: 0, wrong: 0, blank: 0, cancelled: 0, exams: 0 }) }, { name: "Dolu", metrics: wrong }) > 0, true);
   assert.equal(topicQuery({ range: "all", sort: "performance" }), "");
   assert.equal(topicQuery({ range: "5", subject: "tyt_math", q: "kök", sort: "name", topic: "abc" }), "?range=5&subject=tyt_math&q=k%C3%B6k&sort=name&topic=abc");
+  assert.equal(topicQuery({ topic: "abc", questions: "missed" }), "?topic=abc&questions=missed");
+  assert.equal(topicQuery({ questions: "missed" }), "");
 });
 
 test("topic view totals count each question once and empty groups stay empty", () => {
@@ -74,12 +76,92 @@ test("topic view totals count each question once and empty groups stay empty", (
   assert.equal(math.metrics.valid, 2);
   assert.equal(math.metrics.cancelled, 2);
   assert.equal(math.groups.find(group => group.id === "g2")?.reading, "empty");
-  assert.equal(math.groups.reduce((sum, group) => sum + group.metrics.valid, 0) + view.unassignedAll.filter(item => item.subjectId === "tyt_math").reduce((sum, item) => sum + item.counts.valid, 0), math.metrics.valid);
+  assert.equal(math.groups.reduce((sum, group) => sum + group.metrics.valid, 0) + view.unassigned.filter(item => item.subjectId === "tyt_math").reduce((sum, item) => sum + item.counts.valid, 0), math.metrics.valid);
   assert.equal(view.overall.valid, 3);
-  assert.equal(view.unassignedAll.map(item => item.name).join(), "İPTAL");
+  assert.equal(view.unassigned.map(item => item.name).join(), "İPTAL");
   const searched = buildTopicView(analysis, { subjectId: "tyt_math", query: "işlem", sort: "name" });
   assert.equal(searched.sections.flatMap(section => section.subjects).flatMap(subject => subject.groups).flatMap(group => group.topics).map(item => item.name).join(), "Kümelerde İşlemler");
   assert.equal(searched.overall.valid, 2);
+  assert.equal(searched.unassigned.length, 0);
+  assert.equal(searched.sections[0]?.subjects[0]?.unassignedQuestions, 0);
+});
+
+test("study priority and totals use matching topics with enough valid observations", () => {
+  const analysis: TopicAnalysis = {
+    examTotal: 2,
+    exams: [],
+    subjects: [
+      { id: "tyt_math", name: "Matematik", parentId: null, displayOrder: 1 },
+      { id: "tyt_physics", name: "Fizik", parentId: null, displayOrder: 2 },
+    ],
+    groups: [
+      { id: "group", name: "Temel kavramlar", subjectId: "tyt_math", displayOrder: 1 },
+      { id: "waves", name: "Dalgalar", subjectId: "tyt_physics", displayOrder: 1 },
+    ],
+    topics: [
+      topic({ id: "mixed", name: "Ondalık sayılar", examIds: ["e1", "e2"], counts: { valid: 5, correct: 1, wrong: 1, blank: 3, cancelled: 4 } }),
+      topic({ id: "tie", name: "Kesirler", examIds: ["e1", "e2"], counts: { valid: 4, correct: 0, wrong: 4, blank: 0, cancelled: 0 } }),
+      topic({ id: "only-once", name: "Tek deneme", examIds: ["e1"], counts: { valid: 6, correct: 0, wrong: 6, blank: 0, cancelled: 0 } }),
+      topic({ id: "only-two", name: "İki soru", examIds: ["e1", "e2"], counts: { valid: 2, correct: 0, wrong: 1, blank: 1, cancelled: 0 } }),
+      topic({ id: "cancelled", name: "İPTAL", groupId: null, examIds: [], counts: { valid: 0, correct: 0, wrong: 0, blank: 0, cancelled: 10 } }),
+      topic({ id: "physics", name: "Dalga hareketi", subjectId: "tyt_physics", groupId: "waves", examIds: ["e1", "e2"], counts: { valid: 8, correct: 0, wrong: 2, blank: 6, cancelled: 0 } }),
+    ],
+  };
+  const view = (subjectId = "tyt_math", query = "") => buildTopicView(analysis, { subjectId, query, sort: "name" });
+  assert.equal(view("").priority?.id, "physics");
+  assert.equal(view().priority?.id, "tie", "Equal wrong-plus-blank totals are ordered by topic name");
+  assert.equal(view("tyt_math", "temel").priority?.id, "tie", "A group name matches all its topics");
+  assert.deepEqual(view().topWrong.map(item => item.id), ["tie", "mixed"], "Sparse topics are not ranked");
+  const matched = view("tyt_math", "ondalık");
+  assert.equal(matched.priority?.id, "mixed");
+  assert.equal(matched.priority.metrics.wrong, 1);
+  assert.equal(matched.priority.metrics.blank, 3);
+  assert.equal(matched.overall.valid, 5);
+  assert.equal(matched.overall.cancelled, 4);
+  assert.equal(matched.sections[0].subjects[0].groups[0].metrics.valid, 5);
+  assert.deepEqual(matched.unassigned, []);
+  const absent = view("tyt_math", "zz-eşleşme-yok");
+  assert.deepEqual([absent.sections, absent.unassigned, absent.topWrong, absent.topBlank, absent.topStrong], [[], [], [], [], []]);
+  assert.equal(absent.priority, undefined);
+  assert.equal(absent.overall.valid, 0);
+});
+
+test("performance sort orders groups, children and unassigned topics by observation level", () => {
+  const supported = topic({ id: "enough", name: "Kesirler", examIds: ["e1", "e2"], counts: { valid: 7, correct: 5, wrong: 2, blank: 0, cancelled: 0 } });
+  const sparse = topic({ id: "sparse", name: "Açılar", examIds: ["e1"], counts: { valid: 8, correct: 0, wrong: 8, blank: 0, cancelled: 0 } });
+  const empty = topic({ id: "empty", name: "Bölme", examIds: [], counts: { valid: 0, correct: 0, wrong: 0, blank: 0, cancelled: 1 } });
+  const rows = [sparse, empty, supported];
+  const analysis: TopicAnalysis = {
+    examTotal: 2,
+    exams: [],
+    subjects: [{ id: "tyt_math", name: "Matematik", parentId: null, displayOrder: 1 }],
+    groups: [
+      { id: "group", subjectId: "tyt_math", name: "Kesir grubu", displayOrder: 1 },
+      { id: "sparse-group", subjectId: "tyt_math", name: "Açı grubu", displayOrder: 2 },
+      { id: "empty-group", subjectId: "tyt_math", name: "Boş grup", displayOrder: 3 },
+    ],
+    topics: [
+      ...rows,
+      ...rows.map(row => ({ ...row, id: `ungrouped-${row.id}`, groupId: null })),
+      { ...sparse, id: "only-sparse", groupId: "sparse-group", counts: { ...sparse.counts, valid: 16, wrong: 16 } },
+    ],
+  };
+  const view = (sort: "performance" | "questions" | "name") => buildTopicView(analysis, { subjectId: "", query: "", sort });
+  const ids = (items: { id: string }[]) => items.map(item => item.id);
+  const groups = view("performance").sections[0].subjects[0].groups;
+  assert.deepEqual(ids(groups), ["group", "sparse-group", "empty-group"]);
+  assert.deepEqual(ids(groups[0].topics), ["enough", "sparse", "empty"]);
+  assert.deepEqual(ids(view("performance").unassigned), ["ungrouped-enough", "ungrouped-sparse", "ungrouped-empty"]);
+  assert.deepEqual(ids(view("questions").unassigned), ["ungrouped-sparse", "ungrouped-enough", "ungrouped-empty"]);
+  assert.deepEqual(ids(view("name").unassigned), ["ungrouped-sparse", "ungrouped-empty", "ungrouped-enough"]);
+});
+
+test("question links for a study priority exclude correct and cancelled questions", () => {
+  const question = { questionNumber: 1, subjectId: "tyt_math", solutionUrl: null, correctAnswer: "A" };
+  assert.equal(isMissedQuestion({ ...question, selectedAnswer: "B" }), true);
+  assert.equal(isMissedQuestion({ ...question, selectedAnswer: null }), true);
+  assert.equal(isMissedQuestion({ ...question, selectedAnswer: "A" }), false);
+  assert.equal(isMissedQuestion({ ...question, correctAnswer: "İPTAL", selectedAnswer: null }), false);
 });
 
 test("curriculum seed, matching, aggregation, reclassification, and permissions", async () => {
@@ -233,6 +315,8 @@ test("limited exam ranges and cancelled questions do not distort learning totals
     assert.equal(blanks.counts.valid, 4);
     assert.equal(blanks.counts.blank, 4);
     assert.equal(readPerformance(topicMetrics({ ...blanks.counts, exams: blanks.examIds.length })), "blank");
+    assert.equal(buildTopicView(all, { subjectId: "", query: "", sort: "name" }).priority?.metrics.blank, 4);
+    assert.equal(buildTopicView(recent, { subjectId: "", query: "", sort: "name" }).priority?.metrics.blank, 3);
     const empty = buildTopicView(all, { subjectId: "tyt_math", query: "", sort: "name" }).sections.flatMap(section => section.subjects).flatMap(subject => subject.groups).find(group => group.name === "Temel kavramlar");
     assert.equal(empty?.reading, "empty");
     assert.equal(all.topics.reduce((sum, item) => sum + item.counts.valid + item.counts.cancelled, 0), 6 + 4 + 1);

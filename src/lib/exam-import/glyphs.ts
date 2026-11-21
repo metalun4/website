@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { PDFDocument, PDFDict, PDFArray, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import "./pdf-lib-budget";
 import { ImportError } from "./types";
 
 // Carlito outlines verified against googlefonts/carlito, including its GSUB
@@ -22,13 +23,11 @@ const glyphText: Record<string, string> = {
   "4b950cdd65c95a1a0245deaf42df39607b9930f58754bc790985d566651e7ba0": "tt",
   "a881aee35f20fb34d77b79baa66a1462bb82a556a443c2eeb33689750f92c7b9": "ti",
 };
-function decoded(stream: PDFRawStream): Uint8Array {
+function decoded(stream: PDFRawStream): Buffer {
   const bytes = decodePDFRawStream(stream).decode();
-  if (bytes.length > 8 * 1024 * 1024) throw new ImportError("LIMIT", "PDF yazı tipi boyutu sınırı aşıldı.");
-  return bytes;
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
-function glyphDigest(bytes: Uint8Array, gid: number): string | null {
-  const b = Buffer.from(bytes);
+function glyphDigest(b: Buffer, gid: number): string | null {
   if (b.length < 12) return null;
   const tables = new Map<string, { offset: number; length: number }>();
   for (let i = 0, n = b.readUInt16BE(4); i < n; i++) {
@@ -58,7 +57,7 @@ export async function repairGlyphs(bytes: Uint8Array) {
     if (!(font instanceof PDFDict)) continue;
     const unicode = font.lookup(PDFName.of("ToUnicode"));
     if (!(unicode instanceof PDFRawStream)) continue;
-    const cmap = Buffer.from(decoded(unicode)).toString("ascii");
+    const cmap = decoded(unicode).toString("ascii");
     if (!/<[\da-f]+>\s*<0000>/i.test(cmap)) continue;
     const descendants = font.lookup(PDFName.of("DescendantFonts"));
     if (!(descendants instanceof PDFArray)) throw new ImportError("FONT", "PDF yazı tipi eşlemesi okunamadı.");
@@ -68,7 +67,7 @@ export async function repairGlyphs(bytes: Uint8Array) {
     if (!(embedded instanceof PDFRawStream)) throw new ImportError("FONT", "Bozuk yazı tipi eşlemesi doğrulanamadı.");
     const data = decoded(embedded);
     const cidMap = descendant.lookup(PDFName.of("CIDToGIDMap"));
-    const cidBytes = cidMap instanceof PDFRawStream ? Buffer.from(decoded(cidMap)) : null;
+    const cidBytes = cidMap instanceof PDFRawStream ? decoded(cidMap) : null;
     if (!cidBytes && cidMap?.toString() !== "/Identity") throw new ImportError("FONT", "Desteklenmeyen yazı tipi eşlemesi.");
     const fixed = cmap.replace(/<([\da-f]+)>\s*<0000>/gi, (_, cidHex: string) => {
       const cid = parseInt(cidHex, 16);

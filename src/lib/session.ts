@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createHmac, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { configured, db } from "./storage";
@@ -67,10 +68,12 @@ export async function destroySession() {
 }
 
 export async function allowLogin() {
-  const h = await headers();
-  // Vercel overwrites x-vercel-forwarded-for. Do not trust arbitrary forwarded headers.
-  const ip = process.env.VERCEL ? h.get("x-vercel-forwarded-for") ?? "unknown" : "local";
-  const perIp = await db<boolean>("rpc/consume_login_attempt", { method: "POST", body: JSON.stringify({ bucket: hash(`login:${ip}`), max_attempts: 10 }) });
-  if (!perIp) return false;
+  // Vercel supplies this header at ingress. Without a trusted address,
+  // use the existing global backstop and let self-hosted ingress limit per client.
+  const ip = process.env.VERCEL === "1" ? (await headers()).get("x-vercel-forwarded-for") : null;
+  if (ip && isIP(ip)) {
+    const perIp = await db<boolean>("rpc/consume_login_attempt", { method: "POST", body: JSON.stringify({ bucket: hash(`login:${ip}`), max_attempts: 10 }) });
+    if (!perIp) return false;
+  }
   return db<boolean>("rpc/consume_login_attempt", { method: "POST", body: JSON.stringify({ bucket: hash("login:global"), max_attempts: 300 }) });
 }

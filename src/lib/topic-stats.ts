@@ -56,9 +56,13 @@ export function topicMetrics(counts: OutcomeCounts): TopicMetrics {
   };
 }
 
+function hasEnoughObservations(metrics: Pick<TopicMetrics, "valid" | "exams">) {
+  return metrics.valid >= MIN_VALID_QUESTIONS && metrics.exams >= MIN_EXAMS;
+}
+
 export function readPerformance(metrics: Pick<TopicMetrics, "valid" | "correct" | "wrong" | "blank" | "exams" | "success" | "accuracy">): PerformanceReading {
   if (metrics.valid === 0) return "empty";
-  if (metrics.valid < MIN_VALID_QUESTIONS || metrics.exams < MIN_EXAMS) return "insufficient";
+  if (!hasEnoughObservations(metrics)) return "insufficient";
   if ((metrics.success ?? 0) >= STRONG_RATE && (metrics.accuracy ?? 0) >= STRONG_RATE) return "strong";
   const wrongShare = metrics.wrong / metrics.valid;
   const blankShare = metrics.blank / metrics.valid;
@@ -117,17 +121,20 @@ export function isUuid(value: string) {
 
 const collator = new Intl.Collator("tr");
 
+function observationOrder(metrics: TopicMetrics) {
+  if (hasEnoughObservations(metrics)) return 0;
+  return metrics.valid > 0 ? 1 : 2;
+}
+
 export function compareTopics(sort: TopicSort, left: { name: string; metrics: TopicMetrics }, right: { name: string; metrics: TopicMetrics }) {
   if (sort === "name") return collator.compare(left.name, right.name) || left.name.localeCompare(right.name);
   if (sort === "questions") {
     return right.metrics.valid - left.metrics.valid || right.metrics.cancelled - left.metrics.cancelled || collator.compare(left.name, right.name);
   }
-  const leftSuccess = left.metrics.success;
-  const rightSuccess = right.metrics.success;
-  if (leftSuccess === null && rightSuccess !== null) return 1;
-  if (leftSuccess !== null && rightSuccess === null) return -1;
-  if (leftSuccess !== null && rightSuccess !== null && leftSuccess !== rightSuccess) return leftSuccess - rightSuccess;
-  return right.metrics.valid - left.metrics.valid || collator.compare(left.name, right.name);
+  return observationOrder(left.metrics) - observationOrder(right.metrics)
+    || (left.metrics.success ?? 0) - (right.metrics.success ?? 0)
+    || right.metrics.valid - left.metrics.valid
+    || collator.compare(left.name, right.name);
 }
 
 // Accept legacy single IDs, comma-separated IDs, and repeated URL parameters.
@@ -135,7 +142,9 @@ export function topicGroupIds(value: string | string[] | undefined) {
   return [...new Set((Array.isArray(value) ? value : [value ?? ""]).flatMap(item => item.split(",")).filter(isUuid))];
 }
 
-export function topicQuery(params: { range?: string; subject?: string; q?: string; sort?: string; topic?: string; group?: string; view?: string }) {
+export type TopicQueryParams = { range?: string; subject?: string; q?: string; sort?: string; topic?: string; group?: string; view?: string; questions?: "missed" };
+
+export function topicQuery(params: TopicQueryParams) {
   const search = new URLSearchParams();
   if (params.range && params.range !== "all") search.set("range", params.range);
   if (params.subject) search.set("subject", params.subject);
@@ -144,6 +153,7 @@ export function topicQuery(params: { range?: string; subject?: string; q?: strin
   if (params.topic) search.set("topic", params.topic);
   if (params.group) search.set("group", params.group);
   if (params.view === "detail") search.set("view", "detail");
+  if (params.topic && params.questions === "missed") search.set("questions", "missed");
   const query = search.toString();
   return query ? `?${query}` : "";
 }

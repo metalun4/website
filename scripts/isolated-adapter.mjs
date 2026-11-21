@@ -12,7 +12,7 @@ const db = new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role bypassrls;");
 await db.exec(await readFile("supabase/schema.sql", "utf8"));
 const adminId = randomUUID(), key = "isolated-server-credential-for-tests";
-const state = { limited: false, failDetail: false, detailWrites: 0, delayMs: 0 };
+const state = { limited: false, loginLimits: new Set(), failDetail: false, detailWrites: 0, delayMs: 0 };
 const reads = new Map();
 const api = createServer(async (req,res) => {
   res.setHeader("Content-Type","application/json");
@@ -33,7 +33,10 @@ const api = createServer(async (req,res) => {
     const name=url.pathname.split("/").at(-1);
     if(req.method==="GET") reads.set(name,(reads.get(name)??0)+1);
     else if(["exams","exam_questions","exam_subject_results","exam_rankings","subjects","topics"].includes(name)) state.detailWrites++;
-    if(name==="consume_login_attempt")return res.end(JSON.stringify(!state.limited));
+    if (name === "consume_login_attempt") {
+      state.loginLimits.add(body.max_attempts);
+      return res.end(JSON.stringify(!state.limited));
+    }
     if(["preview_tyt_import","import_tyt_exam"].includes(name)) {
       const args=name==="import_tyt_exam"?[JSON.stringify(body.payload),body.admin_session_hash]:[JSON.stringify(body.payload)];
       return res.end(JSON.stringify((await db.query(`select public.${name}($1::jsonb${args.length===2?",$2":""}) result`,args)).rows[0].result));

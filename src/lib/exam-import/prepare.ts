@@ -1,15 +1,18 @@
 import "server-only";
-import { Worker } from "node:worker_threads";
+import { Worker, type WorkerOptions } from "node:worker_threads";
 import { join } from "node:path";
 import { ImportError, type ParsedExam } from "./types";
 
 export function prepareReport(bytes: Uint8Array): Promise<ParsedExam> {
   return new Promise((resolve, reject) => {
     const copy = new Uint8Array(bytes);
-    const worker = new Worker(join(process.cwd(), "src/lib/exam-import/pdf-worker.generated.mjs"), {
+    const filename = join(process.cwd(), "src/lib/exam-import/pdf-worker.generated.mjs");
+    // Skip Turbopack's worker rewrite so Node loads the already bundled file
+    // and can resolve the private PDF.js module at runtime.
+    const worker: Worker = Reflect.construct(Worker, [filename, {
       workerData: { bytes: copy.buffer }, transferList: [copy.buffer],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
-    });
+    } satisfies WorkerOptions]);
     let finished = false;
     const finish = (error?: Error, report?: ParsedExam) => {
       if (finished) return;

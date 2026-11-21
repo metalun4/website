@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KarneTable } from "../src/app/yks27/tyt/topics/karne-table";
+import { TopicReportLinks, topicMetricsAnchor, topicRankingsAnchor } from "../src/app/yks27/tyt/topics/topic-help";
 import { topicGroupIds, topicMetrics, topicQuery } from "../src/lib/topic-stats";
 import type { VisibleGroup } from "../src/lib/topic-view";
 
@@ -66,4 +67,27 @@ test("an explicit empty selection overrides automatic search expansion", () => {
   const html = renderToStaticMarkup(createElement(KarneTable, { groups: [group], detail: false, params: { q: "anlam", group: "none" }, caption: "Türkçe" }));
   assert.match(html, /aria-expanded="false"/);
   assert.doesNotMatch(html, /Ana düşünce/);
+});
+
+test("the column key has a labeled, collapsed control for grouped and unassigned tables", () => {
+  for (const rows of [{ groups: [group] }, { topics: group.topics }]) {
+    const props = { ...rows, detail: false, params: {}, caption: "Türkçe" };
+    const withKey = renderToStaticMarkup(createElement(KarneTable, { ...props, showKey: true }));
+    const keyTarget = withKey.match(/aria-expanded="false" aria-controls="([^"]+)"[^>]*>Sütunlar<\//);
+    assert.ok(keyTarget);
+    const hiddenRow = withKey.match(/<tr[^>]* hidden=""[^>]*>.*?<\/tr>/)?.[0];
+    assert.ok(hiddenRow?.includes(`<dl id="${keyTarget[1]}"`));
+    for (const definition of ["Geçerli soru sayısı", "Doğru", "Yanlış", "Boş", "Başarı yüzdesi"]) {
+      assert.ok(hiddenRow?.includes(`>${definition}</dd>`));
+    }
+    assert.doesNotMatch(renderToStaticMarkup(createElement(KarneTable, props)), /Sütunlar/);
+  }
+});
+
+test("report links always reach metric definitions and only link to available rankings", () => {
+  const withRankings = renderToStaticMarkup(createElement(TopicReportLinks, { hasRankings: true }));
+  const withoutRankings = renderToStaticMarkup(createElement(TopicReportLinks, { hasRankings: false }));
+  assert.ok(withRankings.includes(`href="#${topicRankingsAnchor}"`));
+  assert.ok(!withoutRankings.includes(`href="#${topicRankingsAnchor}"`));
+  for (const html of [withRankings, withoutRankings]) assert.ok(html.includes(`href="#${topicMetricsAnchor}"`));
 });

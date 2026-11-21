@@ -41,13 +41,12 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
         return <section key={group.id} className="rounded-xl border border-border bg-surface">
           <header className="yks-band"><h3 className="min-w-0 font-semibold">{group.name}</h3><span className="shrink-0 font-semibold text-accent tabular-nums">{number(total?.net ?? null)} net</span></header>
           <dl className="divide-y divide-border border-t border-border md:hidden">{group.rows.map(row => <div key={`${row.subject_id}-${row.result_scope}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-3 p-4"><dt className="min-w-0 break-words font-medium">{row.subject.name}{row.result_scope === "aggregate" ? " · Toplam" : ""}</dt><dd className="min-w-0 text-right tabular-nums"><strong className="text-accent tabular-nums">{number(row.net)} net</strong><span className="mt-1 block text-xs text-muted">{row.correct_count} doğru · {row.wrong_count} yanlış · {row.blank_count} boş</span><span className="mt-1 block text-xs text-muted">{row.question_count} soru · Ortalama {number(row.average_net)}</span></dd></div>)}</dl>
-          <div className="hidden overflow-x-auto rounded-b-xl border-t border-border md:block" role="region" aria-label={`${group.name} ders sonuçları`} tabIndex={0}>
-            <Table className="yks-results-table yks-detail-results"><TableCaption className="sr-only">{group.name} ayrıntılı ders sonuçları</TableCaption>
-              <colgroup><col />{Array.from({ length: 6 }, (_, i) => <col key={i} />)}</colgroup>
-              <TableHeader><TableRow><TableHead scope="col">Ders</TableHead>{["Soru", "Doğru", "Yanlış", "Boş", "Net", "Ortalama"].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
-              <TableBody>{group.rows.map(row => <TableRow key={`${row.subject_id}-${row.result_scope}`} data-result={`${row.subject_id}-${row.result_scope}`} className={row.result_scope === "aggregate" ? "bg-surface-emphasis font-semibold" : undefined}><TableHead scope="row" className="break-words">{row.subject.name}{row.result_scope === "aggregate" ? " · Toplam" : ""}</TableHead>{[row.question_count, row.correct_count, row.wrong_count, row.blank_count, row.net, row.average_net].map((value, i) => <TableCell key={i} className={i === 4 ? "font-semibold text-accent" : undefined}>{number(value, i < 4 ? 0 : 2)}</TableCell>)}</TableRow>)}</TableBody>
-            </Table>
-          </div>
+          <Table className="yks-results-table yks-detail-results" containerProps={{ className: "hidden rounded-b-xl border-t border-border md:block", role: "region", "aria-label": `${group.name} ders sonuçları`, tabIndex: 0 }}>
+            <TableCaption className="sr-only">{group.name} ayrıntılı ders sonuçları</TableCaption>
+            <colgroup><col />{Array.from({ length: 6 }, (_, i) => <col key={i} />)}</colgroup>
+            <TableHeader><TableRow><TableHead scope="col">Ders</TableHead>{["Soru", "Doğru", "Yanlış", "Boş", "Net", "Ortalama"].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>{group.rows.map(row => <TableRow key={`${row.subject_id}-${row.result_scope}`} data-result={`${row.subject_id}-${row.result_scope}`} className={row.result_scope === "aggregate" ? "bg-surface-emphasis font-semibold" : undefined}><TableHead scope="row" className="break-words">{row.subject.name}{row.result_scope === "aggregate" ? " · Toplam" : ""}</TableHead>{[row.question_count, row.correct_count, row.wrong_count, row.blank_count, row.net, row.average_net].map((value, i) => <TableCell key={i} className={i === 4 ? "font-semibold text-accent" : undefined}>{number(value, i < 4 ? 0 : 2)}</TableCell>)}</TableRow>)}</TableBody>
+          </Table>
         </section>;
       })}</div>
     </section>

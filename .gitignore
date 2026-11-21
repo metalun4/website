@@ -18,6 +18,7 @@ node_modules/
 /tests/fixtures/tyt/pdfs/
 /.impeccable/review/isolated-session.json
 /src/lib/exam-import/pdf-worker.generated.mjs
+/src/lib/exam-import/pdfjs-worker.generated.mjs
 /supabase/.temp/
 .nyc_output/
 /playwright/.cache/

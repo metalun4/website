@@ -8,6 +8,7 @@ import { pharmacyCities, type PharmacyCity } from "@/lib/pharmacy-cities";
 import type { SearchLocation } from "@/lib/pharmacy-geography";
 import type { Coordinates, Pharmacy } from "@/lib/pharmacies";
 import { pharmacyIcon } from "@/lib/pharmacy-icon";
+import { PharmacyButton } from "./pharmacy-button";
 
 const overviewCenter: Coordinates = [28.2, 39.7];
 const styles = {
@@ -367,24 +368,24 @@ export const PharmacyMap = memo(function PharmacyMap({
         {picking ? (
           <>
             <p id="pharmacy-pick-help">Haritayı kaydırıp merkezdeki noktayı seçin.</p>
-            <button className="pharmacy-button pharmacy-button-primary" type="button" ref={confirmButton} disabled={status !== "ready"}
+            <PharmacyButton type="button" variant="primary" ref={confirmButton} disabled={status !== "ready"}
               aria-describedby="pharmacy-pick-help"
               onClick={() => {
                 const center = mapRef.current?.getCenter();
                 if (center) pickLocation([center.lng, center.lat]);
               }}>
               Bu bölgede ara
-            </button>
+            </PharmacyButton>
           </>
         ) : null}
-        <button className="pharmacy-button" type="button" ref={pickButton} aria-pressed={picking} disabled={status !== "ready"}
+        <PharmacyButton type="button" ref={pickButton} aria-pressed={picking} disabled={status !== "ready"}
           onClick={() => {
             if (!picking) moveMap(map => map.stop());
             onPickingChange(!picking);
           }}>
-          {picking ? <X size={17} aria-hidden="true" /> : <Crosshair size={17} aria-hidden="true" />}
+          {picking ? <X className="size-[17px]" aria-hidden="true" /> : <Crosshair className="size-[17px]" aria-hidden="true" />}
           {picking ? "İptal" : "Haritadan konum seç"}
-        </button>
+        </PharmacyButton>
       </div>
     </div>
   );

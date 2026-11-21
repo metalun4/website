@@ -1,7 +1,9 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActionState, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { importPdf, type ImportState } from "./import-actions";
@@ -9,6 +11,7 @@ import { SUBJECTS } from "@/lib/exam-import/types";
 import { dateLabel, number } from "../tyt/data";
 
 const scopeNames = { general: "Genel", institution: "Kurum", branch: "Şube", class: "Sınıf" };
+const numericColumns = ["Soru", "D", "Y", "B", "Net", "Ort."];
 export function ImportForm() {
   const [file, setFile] = useState<File | null>(null);
   const [version, setVersion] = useState(0);
@@ -26,9 +29,9 @@ export function ImportForm() {
   }
   return <div><div onDragOver={e => e.preventDefault()} onDrop={drop} className="rounded-xl border border-dashed border-border bg-background p-5">
     <label className="block font-medium" htmlFor="exam-pdf">TYT karnesi (PDF, en fazla 2 MiB)</label>
-    <p className="my-2 text-muted">İki sayfalık bireysel karneyi buraya bırakın veya dosya seçin.</p>
-    <Input id="exam-pdf" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e => choose(e.target.files?.[0])} className="block max-w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border file:border-border file:bg-surface file:px-4 file:text-foreground focus-visible:outline-2 focus-visible:outline-accent" />
-    {selectionError && <p role="alert" className="mt-2 text-incorrect">{selectionError}</p>}
+    <FieldDescription id="exam-pdf-hint" className="my-2 nth-last-2:mt-2">İki sayfalık bireysel karneyi buraya bırakın veya dosya seçin.</FieldDescription>
+    <Input id="exam-pdf" type="file" accept="application/pdf,.pdf" aria-describedby="exam-pdf-hint" disabled={busy} onChange={e => choose(e.target.files?.[0])} className="block max-w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border file:border-border file:bg-surface file:px-4 file:text-foreground focus-visible:outline-2 focus-visible:outline-accent" />
+    <FieldError className="mt-2 leading-normal">{selectionError}</FieldError>
   </div><ImportReview key={version} file={file} onBusy={setBusy} /></div>;
 }
 function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: boolean) => void }) {
@@ -42,7 +45,13 @@ function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: bool
   const preview = state.preview;
   return <form action={action} className="mt-5 flex flex-col gap-5" aria-busy={pending}>
     {file && <p className="break-all text-muted">Seçilen dosya: {file.name}</p>}
-    <div aria-live="polite">{state.error && <p role="alert" className="text-incorrect">{state.error}</p>}{state.success && <p role="status">{state.success} <Link href="/yks27/tyt" className="underline">Denemeleri görüntüle</Link></p>}{pending && <p role="status">{preview ? "Rapor doğrulanıyor ve kaydediliyor…" : "PDF okunuyor ve doğrulanıyor…"}</p>}</div>
+    <div>
+      <FieldError className="leading-normal">{state.error}</FieldError>
+      <div role="status">
+        {state.success && <p>{state.success} <Link href="/yks27/tyt" className="underline">Denemeleri görüntüle</Link></p>}
+        {pending && <p>{preview ? "Rapor doğrulanıyor ve kaydediliyor…" : "PDF okunuyor ve doğrulanıyor…"}</p>}
+      </div>
+    </div>
     {!state.success && <Button name="mode" value="preview" disabled={!file || pending} >{preview ? "Yeniden önizle" : "PDF’yi önizle"}</Button>}
     {preview && <section aria-label="İçe aktarma önizlemesi" className="flex flex-col gap-4 rounded-xl border border-border p-4">
       <h3 className="break-words text-lg font-semibold">{preview.exam.name}</h3>
@@ -50,7 +59,32 @@ function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: bool
       <p>Puan: {number(preview.exam.score)} · Net: {number(preview.exam.total_net)} · Rapor ortalaması: {number(preview.exam.average_net)}</p>
       <p>{preview.exam.total_correct} doğru · {preview.exam.total_wrong} yanlış · {preview.exam.total_blank} boş</p>
       <p>{preview.questionCount} soru · {preview.subjects.length} ders sonucu · {preview.rankings.length} sıralama · {preview.linkCount} çözüm bağlantısı</p>
-      <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-xs sm:text-sm"><caption className="sr-only">Raporun ders sonuçları</caption><thead><tr>{["Ders", "Kapsam", "Soru", "D", "Y", "B", "Net", "Ort."].map(x => <th key={x} scope="col" className="px-2 py-2">{x}</th>)}</tr></thead><tbody>{preview.subjects.map(r => <tr key={`${r.subject_id}:${r.result_scope}`} className="border-t border-border"><th scope="row" className="px-2 py-2 font-medium">{SUBJECTS.find(s => s.id === r.subject_id)?.name}</th><td className="px-2">{r.result_scope === "direct" ? "Doğrudan" : "Toplam"}</td>{[r.question_count, r.correct_count, r.wrong_count, r.blank_count].map((n, i) => <td key={i} className="px-2 tabular-nums">{n}</td>)}<td className="px-2 tabular-nums">{number(r.net)}</td><td className="px-2 tabular-nums">{number(r.average_net)}</td></tr>)}</tbody></table></div>
+      <Table className="text-xs sm:text-sm">
+        <TableCaption className="sr-only">Raporun ders sonuçları</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Ders</TableHead>
+            <TableHead scope="col">Kapsam</TableHead>
+            {numericColumns.map(label => <TableHead key={label} scope="col" className="text-right">{label}</TableHead>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {preview.subjects.map(result => (
+            <TableRow key={`${result.subject_id}:${result.result_scope}`}>
+              <TableHead scope="row" className="h-auto py-2">
+                {SUBJECTS.find(subject => subject.id === result.subject_id)?.name}
+              </TableHead>
+              <TableCell>{result.result_scope === "direct" ? "Doğrudan" : "Toplam"}</TableCell>
+              <TableCell className="text-right tabular-nums">{result.question_count}</TableCell>
+              <TableCell className="text-right tabular-nums">{result.correct_count}</TableCell>
+              <TableCell className="text-right tabular-nums">{result.wrong_count}</TableCell>
+              <TableCell className="text-right tabular-nums">{result.blank_count}</TableCell>
+              <TableCell className="text-right tabular-nums">{number(result.net)}</TableCell>
+              <TableCell className="text-right tabular-nums">{number(result.average_net)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
       <ul>{preview.rankings.map(r => <li key={r.scope}>{scopeNames[r.scope]}: {number(r.rank, 0)} / {number(r.participant_count, 0)}</li>)}</ul>
       {preview.warnings.map(w => <p key={w} className="text-muted">{w}</p>)}
       <ReviewLabels labels={preview.reviewTopics} />

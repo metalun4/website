@@ -4,10 +4,13 @@ import { ArrowUpRight, CalendarDays, ChevronRight, CircleAlert, LocateFixed, Pho
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { cn } from "cn";
+import { Input } from "@/components/ui/input";
 import { isPharmacyCity, pharmacyCities, pharmacyCityPath, pharmacyCitySlugs, type PharmacyCity, type PharmacySource } from "@/lib/pharmacy-cities";
 import { geolocationError, locatePharmacyCity, lowAccuracyMeters, type SearchLocation } from "@/lib/pharmacy-geography";
 import { filterPharmacies, navigationLinks, pharmacyTimeZone, rankPharmacies, type Coordinates, type Pharmacy, type PharmacyCoverage } from "@/lib/pharmacies";
 import { pharmacyPath } from "@/lib/site";
+import { PharmacyButton } from "./pharmacy-button";
 import { PharmacyMap, type MapTarget } from "./pharmacy-map";
 import { usePharmacyFeed } from "./use-pharmacy-feed";
 
@@ -84,8 +87,8 @@ function FeedStatus({ city, feed }: { city: PharmacyCity; feed: Feed }) {
       : "Kısa süre sonra tekrar deneyebilirsiniz.";
   }
   return (
-    <div className="pharmacy-status">
-      <div className="pharmacy-status-copy" role="status">
+    <div className="mb-[.8rem] flex flex-wrap items-center gap-x-5 gap-y-[.55rem] rounded-[10px] border border-border bg-surface px-3 py-[.6rem] text-[.8125rem]/[1.45]">
+      <div className="pharmacy-status-copy flex flex-[1_1_16rem] items-start gap-[.55rem]" role="status">
         <Icon size={19} aria-hidden="true" />
         <div>
           <strong>{heading}</strong>
@@ -93,7 +96,7 @@ function FeedStatus({ city, feed }: { city: PharmacyCity; feed: Feed }) {
           {note ? <p className="pharmacy-coverage">{note}</p> : null}
         </div>
       </div>
-      <div className="pharmacy-status-actions">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-[.4rem]">
         <PharmacyCredit source={source} showLicense />
         {available && sourceTime ? (
           <p className="pharmacy-last-fetch">
@@ -102,39 +105,51 @@ function FeedStatus({ city, feed }: { city: PharmacyCity; feed: Feed }) {
           </p>
         ) : null}
         {source.officialListUrl && ((!verifiedDate && !loading) || note) ? (
-          <a className="pharmacy-button" href={source.officialListUrl} target="_blank" rel="noopener noreferrer">
-            {pharmacyCities[city].name} Eczacı Odası <ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only"> (yeni sekme)</span>
-          </a>
+          <PharmacyButton asChild>
+            <a href={source.officialListUrl} target="_blank" rel="noopener noreferrer">
+              {pharmacyCities[city].name} Eczacı Odası <ArrowUpRight className="size-[15px]" aria-hidden="true" /><span className="sr-only"> (yeni sekme)</span>
+            </a>
+          </PharmacyButton>
         ) : null}
         {(!verifiedDate || data?.coverage.status === "partial") && (!loading || available) ? (
-          <button type="button" className="pharmacy-button" disabled={loading || coolingDown} onClick={feed.refresh}>
+          <PharmacyButton type="button" disabled={loading || coolingDown} onClick={feed.refresh}>
             {loading ? "Yenileniyor…" : coolingDown ? "Yenileme beklemede" : "Listeyi yenile"}
-          </button>
+          </PharmacyButton>
         ) : null}
       </div>
     </div>
   );
 }
 
-function PharmacyActions({ pharmacy, showApple = false }: { pharmacy: Pharmacy; showApple?: boolean }) {
+function PharmacyActions({ pharmacy, showApple = false, className = "mt-[.7rem]" }: {
+  pharmacy: Pharmacy;
+  showApple?: boolean;
+  className?: string;
+}) {
   const links = pharmacy.coordinates ? navigationLinks(pharmacy.coordinates) : null;
   return (
-    <div className="pharmacy-actions">
+    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       {pharmacy.dialNumber ? (
-        <a className="pharmacy-button" href={"tel:" + pharmacy.dialNumber}>
-          <Phone size={16} aria-hidden="true" /> Ara<span className="sr-only"> ({pharmacy.name})</span>
-        </a>
+        <PharmacyButton asChild>
+          <a href={"tel:" + pharmacy.dialNumber}>
+            <Phone className="size-[16px]" aria-hidden="true" /> Ara<span className="sr-only"> ({pharmacy.name})</span>
+          </a>
+        </PharmacyButton>
       ) : null}
       {links ? (
-        <a className="pharmacy-button pharmacy-button-primary" href={links.google} target="_blank" rel="noopener noreferrer">
-          Yol tarifi <ArrowUpRight size={16} aria-hidden="true" />
-          <span className="sr-only"> ({pharmacy.name}, Google Haritalar, yeni sekme)</span>
-        </a>
+        <PharmacyButton asChild variant="primary">
+          <a href={links.google} target="_blank" rel="noopener noreferrer">
+            Yol tarifi <ArrowUpRight className="size-[16px]" aria-hidden="true" />
+            <span className="sr-only"> ({pharmacy.name}, Google Haritalar, yeni sekme)</span>
+          </a>
+        </PharmacyButton>
       ) : showApple ? <p className="pharmacy-muted">Harita konumu paylaşılmamış.</p> : null}
       {showApple && links ? (
-        <a className="pharmacy-button" href={links.apple} target="_blank" rel="noopener noreferrer">
-          Apple Haritalar <ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only"> (yeni sekme)</span>
-        </a>
+        <PharmacyButton asChild>
+          <a href={links.apple} target="_blank" rel="noopener noreferrer">
+            Apple Haritalar <ArrowUpRight className="size-[15px]" aria-hidden="true" /><span className="sr-only"> (yeni sekme)</span>
+          </a>
+        </PharmacyButton>
       ) : null}
     </div>
   );
@@ -150,14 +165,14 @@ function PharmacyDetails({ pharmacy, distance, source, warning, headingRef, onCl
 }) {
   return (
     <section className="pharmacy-details" aria-labelledby="pharmacy-detail-heading">
-      <div className="pharmacy-detail-heading">
+      <div className="pharmacy-detail-heading mb-[.55rem] flex items-start justify-between gap-2">
         <div>
           <h2 id="pharmacy-detail-heading" ref={headingRef} tabIndex={-1}>{pharmacy.name}</h2>
           <p>{[pharmacy.region, pharmacyCities[pharmacy.city].name].filter(Boolean).join(" · ")}</p>
         </div>
-        <button type="button" className="pharmacy-icon-button" onClick={onClose} aria-label="Eczane ayrıntılarını kapat">
-          <X size={18} aria-hidden="true" />
-        </button>
+        <PharmacyButton type="button" variant="icon" onClick={onClose} aria-label="Eczane ayrıntılarını kapat">
+          <X className="size-[18px]" aria-hidden="true" />
+        </PharmacyButton>
       </div>
       <dl>
         <div><dt>Adres</dt><dd>{pharmacy.address ?? "Paylaşılmamış"}</dd></div>
@@ -207,7 +222,7 @@ function PharmacyList({ results, selectedId, onSelect, directActions = false }: 
             {distance !== null ? <span className="pharmacy-distance">{formatDistance(distance)}</span> : null}
             <ChevronRight size={16} aria-hidden="true" />
           </button>
-          {directActions ? <PharmacyActions pharmacy={pharmacy} /> : null}
+          {directActions ? <PharmacyActions pharmacy={pharmacy} className="px-[.85rem] pb-[.65rem]" /> : null}
         </li>
       ))}
     </ul>
@@ -359,11 +374,11 @@ export function PharmacyFinder({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
-      <div className="pharmacy-toolbar">
-        <button type="button" className="pharmacy-button pharmacy-button-primary pharmacy-locate" onClick={locate} disabled={locating}>
-          <LocateFixed size={19} aria-hidden="true" />
+      <div className="mb-[.8rem] flex flex-wrap items-stretch gap-2">
+        <PharmacyButton type="button" variant="primary" className="basis-full text-[.875rem] font-semibold min-[36rem]:flex-none" onClick={locate} disabled={locating}>
+          <LocateFixed className="size-[19px]" aria-hidden="true" />
           {locating ? "Konum aranıyor…" : "Yakınımdaki Eczaneleri Bul"}
-        </button>
+        </PharmacyButton>
         <nav aria-label="Şehir seçimi" className="pharmacy-city-links">
           {pharmacyCitySlugs.map(slug => (
             <Link key={slug} href={pharmacyCityPath(slug)} prefetch={false} scroll={false}
@@ -373,16 +388,17 @@ export function PharmacyFinder({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
-        <div className="pharmacy-search" role="search">
+        <div className="pharmacy-search flex min-h-[46px] min-w-0 flex-[1_1_100%] items-center gap-2 rounded-[8px] border border-border bg-surface pl-[.65rem] text-muted min-[36rem]:flex-[1_1_14rem]" role="search">
           <Search size={19} aria-hidden="true" />
           <label htmlFor="pharmacy-search" className="sr-only">İlçe, eczane veya adres ara</label>
-          <input ref={search} id="pharmacy-search" type="search" value={query} onChange={event => changeQuery(event.target.value)}
+          <Input ref={search} id="pharmacy-search" type="search" value={query} onChange={event => changeQuery(event.target.value)}
+            className="h-auto flex-1 self-stretch rounded-none border-0 py-0 pr-[.4rem] pl-0 text-base text-foreground caret-accent transition-none placeholder:text-subtle focus-visible:ring-0 disabled:pointer-events-auto disabled:cursor-auto disabled:bg-transparent disabled:opacity-100 md:text-base dark:bg-transparent dark:disabled:bg-transparent [&::-webkit-search-cancel-button]:hidden"
             placeholder={city ? "İlçe, eczane veya adres" : "Aramak için şehir seçin"} autoComplete="off" spellCheck={false} maxLength={140} disabled={!city} />
           {query ? (
-            <button type="button" className="pharmacy-icon-button" aria-label="Aramayı temizle" onClick={() => {
+            <PharmacyButton type="button" variant="icon" aria-label="Aramayı temizle" onClick={() => {
               changeQuery("");
               search.current?.focus();
-            }}><X size={17} aria-hidden="true" /></button>
+            }}><X className="size-[17px]" aria-hidden="true" /></PharmacyButton>
           ) : null}
         </div>
       </div>
@@ -396,8 +412,8 @@ export function PharmacyFinder({ children }: { children: ReactNode }) {
       </div>
       {city ? <FeedStatus city={city} feed={feed} /> : null}
 
-      <div className="pharmacy-workspace" data-results-first={Boolean(nearest.length || query)}>
-        <div className="pharmacy-map-column">
+      <div className="grid items-start gap-[.85rem] min-[56rem]:grid-cols-[minmax(0,1fr)_minmax(18rem,33%)]">
+        <div className="min-w-0 min-[56rem]:col-start-1 min-[56rem]:row-start-1">
           <PharmacyMap city={city} pharmacies={filtered} selectedId={selectionId ?? null} position={activePosition}
             target={target} nearby={query === deferredQuery ? nearbyCoordinates : emptyCoordinates} picking={picking}
             onSelect={choosePharmacy} onPickLocation={pickLocation} onPickingChange={changePicking} />
@@ -405,7 +421,7 @@ export function PharmacyFinder({ children }: { children: ReactNode }) {
             <p>Harita <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap katkıcıları</a></p>
           </footer>
         </div>
-        <div className="pharmacy-panel">
+        <div className={cn("pharmacy-panel min-w-0 min-[56rem]:col-start-2 min-[56rem]:row-start-1", (nearest.length > 0 || query) && "row-start-1")}>
           {selection && source ? (
             <PharmacyDetails {...selection} source={source} warning={!currentDutyList} headingRef={detailHeading} onClose={() => {
               setSelectedId(null);
@@ -413,7 +429,7 @@ export function PharmacyFinder({ children }: { children: ReactNode }) {
             }} />
           ) : null}
           <section className="pharmacy-results" aria-labelledby="pharmacy-results">
-            <div className="pharmacy-results-heading">
+            <div className="pharmacy-results-heading flex flex-wrap items-baseline justify-between gap-x-3 gap-y-[.3rem]">
               <h2 id="pharmacy-results" tabIndex={-1}>{nearest.length ? "Yakındaki eczaneler" : "Eczane listesi"}</h2>
               {results.length ? <p role="status">{nearest.length || results.length} sonuç</p> : null}
             </div>

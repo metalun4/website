@@ -2,15 +2,27 @@
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { createPin, deleteExam, login, revokePin, type ActionState } from "./actions";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const inputClass = " mt-1";
 function Feedback({ state }: { state: ActionState }) {
-  return <div aria-live="polite">{state.error && <Alert variant="destructive" className="my-3"><AlertDescription>{state.error}</AlertDescription></Alert>}{state.success && <p className="my-3">{state.success}</p>}</div>;
+  return <div>
+    {state.error && <Alert variant="destructive" className="my-3"><AlertDescription>{state.error}</AlertDescription></Alert>}
+    <div role="status">{state.success && <p className="my-3">{state.success}</p>}</div>
+  </div>;
 }
 
 export function LoginForm({ returnTo = "/yks27" }: { returnTo?: string }) {
@@ -42,8 +54,8 @@ function LoginFields({ mode, returnTo }: { mode: string; returnTo: string }) {
         <Input id="login-secret" name={name} type={show ? "text" : "password"} inputMode={isPin ? "numeric" : undefined} pattern={isPin ? "[0-9]{10}" : undefined} minLength={isPin ? 10 : undefined} maxLength={isPin ? 10 : 1024} spellCheck={false} autoComplete={isPin ? "off" : "current-password"} required aria-invalid={state.field === name || undefined} aria-describedby={state.field === name ? "login-field-error" : isPin ? "pin-hint" : undefined} className="" />
         <Button type="button" aria-controls="login-secret" aria-pressed={show} aria-label={`${isPin ? "PIN’i" : "Şifreyi"} ${show ? "gizle" : "göster"}`} onClick={() => setShow(v => !v)} variant="outline">{show ? "Gizle" : "Göster"}</Button>
       </div>
-      {isPin && <p id="pin-hint" className="mt-2 text-xs leading-6 text-muted">Yöneticinin paylaştığı PIN’i gir veya yapıştır. Erişimin yalnızca görüntüleme içindir. PIN’in süresi dolduysa yöneticiden yenisini iste.</p>}
-      {state.field && <p id="login-field-error" role="alert" className="mt-2 text-incorrect">{state.error}</p>}
+      {isPin && <FieldDescription id="pin-hint" className="text-xs leading-6 last:mt-2 nth-last-2:mt-2">Yöneticinin paylaştığı PIN’i gir veya yapıştır. Erişimin yalnızca görüntüleme içindir. PIN’in süresi dolduysa yöneticiden yenisini iste.</FieldDescription>}
+      {state.field && <FieldError id="login-field-error" className="mt-2">{state.error}</FieldError>}
     </Field></FieldGroup>
     <Feedback state={state.field ? {} : state} /><Button disabled={pending} variant="outline">{pending ? "Giriş yapılıyor…" : "Giriş yap"}</Button>
   </form>;
@@ -75,7 +87,120 @@ export function PinForm() {
   </form>;
 }
 
-export function RemoveButton({ id, kind, label }: { id: string; kind: "exam" | "pin"; label?: string }) {
-  const [state, action, pending] = useActionState(kind === "exam" ? deleteExam : revokePin, {});
-  return <form action={action} onSubmit={event => { if (!window.confirm(kind === "exam" ? `${label ?? "Bu kayıt"} kalıcı olarak silinsin mi?` : `${label ?? "Bu PIN"} için erişim iptal edilsin mi?`)) event.preventDefault(); }}><input type="hidden" name="id" value={id} /><Button variant="outline" aria-label={label ? `${label}: ${kind === "exam" ? "Denemeyi sil" : "Erişimi iptal et"}` : undefined} disabled={pending}>{pending ? "İşleniyor…" : kind === "exam" ? "Sil" : "İptal et"}</Button><Feedback state={state} /></form>;
+const initialRemovalState: ActionState = {};
+const removal = {
+  exam: {
+    action: deleteExam.bind(null, initialRemovalState),
+    label: "Denemeyi sil",
+    title: "Deneme silinsin mi?",
+    consequence: "adlı deneme ve bu denemenin soru sonuçları kalıcı olarak silinecek.",
+    pending: "Deneme siliniyor…",
+    focusTarget: "exam-records-heading",
+  },
+  pin: {
+    action: revokePin.bind(null, initialRemovalState),
+    label: "Erişimi iptal et",
+    title: "İzleyici erişimi iptal edilsin mi?",
+    consequence: "adlı PIN ve bu PIN ile açılan oturumlar iptal edilecek.",
+    pending: "Erişim iptal ediliyor…",
+    focusTarget: "viewer-access-heading",
+  },
+};
+
+const connectionErrorMessages = new Set([
+  "Failed to fetch",
+  "NetworkError when attempting to fetch resource.",
+  "Load failed",
+  "network error",
+]);
+
+function isRemovalConnectionError(error: unknown) {
+  return (error instanceof TypeError && connectionErrorMessages.has(error.message))
+    || (error instanceof DOMException && ["AbortError", "NetworkError", "TimeoutError"].includes(error.name));
+}
+
+export function RemoveButton({ id, kind, label }: { id: string; kind: keyof typeof removal; label: string }) {
+  const copy = removal[kind];
+  // Native form posts use the same bound server action. React ignores its result there.
+  const formAction: (data: FormData) => void = copy.action;
+  const [state, setState] = useState(initialRemovalState);
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
+  const formId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const submitting = useRef(false);
+
+  function changeOpen(nextOpen: boolean) {
+    if (!nextOpen && (submitting.current || pending)) return;
+    if (nextOpen) setPortalContainer(triggerRef.current?.closest<HTMLElement>(".yks") ?? null);
+    setOpen(nextOpen);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    if (!open || !submitter || submitter !== confirmRef.current || submitting.current || pending) return;
+
+    const form = new FormData(event.currentTarget);
+    submitting.current = true;
+    cancelRef.current?.focus();
+    // The hydrated submission can recover when the browser loses its connection.
+    startTransition(async () => {
+      let result: ActionState;
+      try {
+        result = await copy.action(form);
+      } catch (error) {
+        if (!isRemovalConnectionError(error)) throw error;
+        result = { error: "Sunucudan yanıt alınamadı. İşlem tamamlanmış olabilir. Bağlantını kontrol edip tekrar deneyebilirsin." };
+      } finally {
+        submitting.current = false;
+      }
+      startTransition(() => setState(result));
+    });
+  }
+
+  return (
+    <form id={formId} action={formAction} onSubmit={submit} aria-busy={pending}>
+      <input type="hidden" name="id" value={id} />
+      <AlertDialog open={open && !state.success} onOpenChange={changeOpen}>
+        <AlertDialogTrigger asChild>
+          <Button ref={triggerRef} type="button" variant="outline" aria-label={`${label}: ${copy.label}`}>
+            {copy.label}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent
+          container={portalContainer}
+          onCloseAutoFocus={event => {
+            if (triggerRef.current?.isConnected) return;
+            const target = document.getElementById(copy.focusTarget);
+            if (!target) return;
+            event.preventDefault();
+            target.focus();
+          }}
+        >
+          <div className="grid gap-2">
+            <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+            <AlertDialogDescription>
+              <strong className="wrap-anywhere font-semibold text-foreground">{label}</strong> {copy.consequence}
+            </AlertDialogDescription>
+            <p role="status" className="text-sm text-muted empty:sr-only">{pending ? copy.pending : null}</p>
+            {!pending && state.error && <FieldError>{state.error}</FieldError>}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel asChild>
+              <Button ref={cancelRef} type="button" variant="outline" aria-disabled={pending} className="aria-disabled:opacity-50">
+                Vazgeç
+              </Button>
+            </AlertDialogCancel>
+            <Button ref={confirmRef} type="submit" form={formId} variant="destructive" disabled={pending}>
+              {copy.label}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </form>
+  );
 }

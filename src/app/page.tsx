@@ -5,6 +5,7 @@ import ppImage from "@/assets/baris.jpg";
 import { Github, Linkedin } from "@/components/social-icons";
 import { CopyEmailButton } from "@/components/copy-email-button";
 import { ToolsMenu } from "@/components/tools-menu";
+import { portfolioButtonVariants } from "@/components/ui/button";
 import { siteDescription, siteName, siteTitle, siteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -84,12 +85,12 @@ export default function Home() {
     <div className="portfolio mx-auto max-w-6xl px-5 sm:px-8 lg:px-12">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(profileJsonLd).replace(/</g, "\\u003c") }} />
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header className="portfolio-header">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border py-5 [@media(max-width:480px)]:gap-x-3">
         <a href="#main-content" aria-label="Barış Aydemir, home" className="portfolio-wordmark" translate="no">
           <span className="portfolio-monogram" aria-hidden="true">ba.</span>
           <span className="hidden sm:inline">Barış Aydemir</span>
         </a>
-        <nav aria-label="Main navigation" className="portfolio-navigation relative">
+        <nav aria-label="Main navigation" className="relative flex flex-wrap gap-x-6 gap-y-1 text-sm/[1.5] [@media(max-width:480px)]:gap-x-2">
           <a href="#work" className="portfolio-nav">Work</a>
           <a href="#expertise" className="portfolio-nav">Expertise</a>
           <a href="#about" className="portfolio-nav">About</a>
@@ -105,9 +106,9 @@ export default function Home() {
             <h1 id="intro-heading" className="portfolio-headline" translate="no">Barış Aydemir</h1>
             <p className="portfolio-slogan">From an idea to<br className="hidden sm:block" /> <span className="text-accent">working software.</span></p>
             <p className="portfolio-intro">I build web and mobile applications, connect the systems behind them, and bring machine learning into practical use.</p>
-            <div className="portfolio-hero-actions">
-              <a href="mailto:baris@aydemir.website" className="portfolio-button portfolio-button-primary"><Mail size={17} aria-hidden="true" /> Get in touch <ArrowUpRight size={16} aria-hidden="true" /></a>
-              <a href="#work" className="portfolio-button portfolio-button-secondary">Explore my work <ArrowDown size={16} aria-hidden="true" /></a>
+            <div className="mt-7 flex flex-wrap gap-3 [@media(max-width:419px)]:grid">
+              <a href="mailto:baris@aydemir.website" className={portfolioButtonVariants()}><Mail size={17} aria-hidden="true" /> Get in touch <ArrowUpRight size={16} aria-hidden="true" /></a>
+              <a href="#work" className={portfolioButtonVariants({ variant: "outline" })}>Explore my work <ArrowDown size={16} aria-hidden="true" /></a>
             </div>
             <a href="/BarisAydemirResumeWS.pdf" target="_blank" rel="noopener noreferrer" className="portfolio-text-link mt-3 inline-flex min-h-11 items-center gap-2 text-sm text-muted"><FileText size={16} aria-hidden="true" /> View résumé <span className="text-xs text-subtle">PDF</span><ArrowUpRight size={14} aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>
           </div>

@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   devIndicators: process.env.YKS_ISOLATED === "1" ? false : undefined,
   serverExternalPackages: ["pdfjs-dist", "pdf-lib"],
   outputFileTracingIncludes: {
-    "/yks27/admin": ["./src/lib/exam-import/pdf-worker.generated.mjs", "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/pdf.mjs", "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/yks27/admin": ["./src/lib/exam-import/pdf-worker.generated.mjs", "./src/lib/exam-import/pdfjs-worker.generated.mjs", "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/pdf.mjs"],
   },
   experimental: { serverActions: { bodySizeLimit: "2300kb" } },
 };

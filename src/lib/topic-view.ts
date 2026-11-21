@@ -120,6 +120,10 @@ export type BreakdownQuestion = {
   selectedAnswer: string | null;
   solutionUrl: string | null;
 };
+export function isMissedQuestion(question: BreakdownQuestion) {
+  return question.correctAnswer !== "İPTAL" && question.selectedAnswer !== question.correctAnswer;
+}
+
 export type BreakdownExam = {
   id: string;
   name: string;
@@ -183,34 +187,34 @@ export function buildTopicView(analysis: TopicAnalysis, options: { subjectId: st
   const subjectId = topicSubjectAllowed(options.subjectId) ? options.subjectId : "";
   const inSubject = (id: string) => !subjectId || id === subjectId;
   const topics = analysis.topics.filter(topic => inSubject(topic.subjectId)).map(withReading);
-  const groupedTopics = topics.filter(topic => topic.groupId);
-  const unassigned = topics.filter(topic => !topic.groupId);
-  const overall = combineTopics(topics);
-  const grouped = combineTopics(groupedTopics);
-  const scopedGroups = analysis.groups.filter(group => inSubject(group.subjectId)).map(group => {
-    const members = topics.filter(topic => topic.groupId === group.id);
-    const metrics = combineTopics(members);
-    return { ...group, members, metrics, reading: readPerformance(metrics) };
-  });
-  const groups = scopedGroups.flatMap(group => {
-    const nameMatches = !needle || normalizeTopic(group.name).includes(needle);
-    const matching = group.members.filter(topic => !needle || normalizeTopic(topic.name).includes(needle));
-    if (needle && !nameMatches && !matching.length) return [];
-    const visible = !needle || nameMatches ? group.members : matching;
+  const topicsByGroup = Map.groupBy(topics, topic => topic.groupId);
+  const matchesSearch = (name: string) => !needle || normalizeTopic(name).includes(needle);
+  const compareBySort = (left: VisibleTopic, right: VisibleTopic) => compareTopics(options.sort, left, right);
+  const allUnassigned = topicsByGroup.get(null) ?? [];
+  const unassigned = allUnassigned.filter(topic => matchesSearch(topic.name)).sort(compareBySort);
+  const groups = analysis.groups.filter(group => inSubject(group.subjectId)).flatMap(group => {
+    const members = topicsByGroup.get(group.id) ?? [];
+    const nameMatches = matchesSearch(group.name);
+    const matching = nameMatches ? members : members.filter(topic => matchesSearch(topic.name));
+    if (!nameMatches && !matching.length) return [];
+    const metrics = combineTopics(matching);
     return [{
-      id: group.id,
-      subjectId: group.subjectId,
-      name: group.name,
-      displayOrder: group.displayOrder,
-      metrics: group.metrics,
-      reading: group.reading,
-      topics: [...visible].sort((left, right) => compareTopics(options.sort, left, right)),
+      ...group,
+      metrics,
+      reading: readPerformance(metrics),
+      topics: [...matching].sort(compareBySort),
     }];
   }).sort((left, right) => compareTopics(options.sort, left, right) || left.displayOrder - right.displayOrder);
 
+  const groupedTopics = groups.flatMap(group => group.topics);
+  const visibleTopics = [...groupedTopics, ...unassigned];
+  const groupsBySubject = Map.groupBy(groups, group => group.subjectId);
+  const topicsBySubject = Map.groupBy(visibleTopics, topic => topic.subjectId);
   const subjects = analysis.subjects.filter(subject => directSubjectIds.has(subject.id) && inSubject(subject.id));
   const sections: VisibleSection[] = [];
   for (const subject of subjects) {
+    const subjectGroups = groupsBySubject.get(subject.id) ?? [];
+    if (needle && !subjectGroups.length) continue;
     const parent = subject.parentId ? analysis.subjects.find(item => item.id === subject.parentId) : subject;
     const sectionId = parent?.id ?? subject.id;
     let section = sections.find(item => item.id === sectionId);
@@ -218,30 +222,39 @@ export function buildTopicView(analysis: TopicAnalysis, options: { subjectId: st
       section = { id: sectionId, name: parent?.name ?? subject.name, displayOrder: parent?.displayOrder ?? subject.displayOrder, subjects: [] };
       sections.push(section);
     }
-    const subjectTopics = topics.filter(topic => topic.subjectId === subject.id);
+    const subjectTopics = topicsBySubject.get(subject.id) ?? [];
     section.subjects.push({
       ...subject,
       metrics: combineTopics(subjectTopics),
-      groups: groups.filter(group => group.subjectId === subject.id),
+      groups: subjectGroups,
       unassignedQuestions: subjectTopics.filter(topic => !topic.groupId).reduce((sum, topic) => sum + topic.counts.valid + topic.counts.cancelled, 0),
     });
   }
   sections.sort((left, right) => left.displayOrder - right.displayOrder);
   for (const section of sections) section.subjects.sort((left, right) => left.displayOrder - right.displayOrder);
 
-  const ranked = topics.filter(topic => topic.metrics.valid > 0);
+  const ranked = visibleTopics.filter(topic => topic.reading !== "empty" && topic.reading !== "insufficient");
+  const byName = (left: VisibleTopic, right: VisibleTopic) => compareTopics("name", left, right) || left.id.localeCompare(right.id);
+  let priority: VisibleTopic | undefined;
+  let highestMisses = 0;
+  for (const topic of ranked) {
+    const misses = topic.metrics.wrong + topic.metrics.blank;
+    if (misses > highestMisses || (priority && misses === highestMisses && byName(topic, priority) < 0)) {
+      priority = topic;
+      highestMisses = misses;
+    }
+  }
   return {
-    subjectId,
-    searching: Boolean(needle),
-    overall,
-    grouped,
-    overallReading: readPerformance(overall),
-    sections: sections.filter(section => section.subjects.some(subject => subject.groups.length > 0 || !needle)),
-    unassigned: [...unassigned].filter(topic => !needle || normalizeTopic(topic.name).includes(needle)).sort((left, right) => compareTopics(options.sort, left, right)),
-    unassignedAll: unassigned,
-    topWrong: [...ranked].sort((left, right) => right.metrics.wrong - left.metrics.wrong || right.metrics.valid - left.metrics.valid).filter(topic => topic.metrics.wrong > 0).slice(0, 5),
-    topBlank: [...ranked].sort((left, right) => right.metrics.blank - left.metrics.blank || right.metrics.valid - left.metrics.valid).filter(topic => topic.metrics.blank > 0).slice(0, 5),
-    topStrong: ranked.filter(topic => topic.reading === "strong").sort((left, right) => (right.metrics.success ?? 0) - (left.metrics.success ?? 0)).slice(0, 5),
-    encounteredGroups: scopedGroups.filter(group => group.metrics.valid > 0).length,
+    overall: combineTopics(visibleTopics),
+    grouped: combineTopics(groupedTopics),
+    ungrouped: combineTopics(unassigned),
+    sections,
+    unassigned,
+    topics: visibleTopics,
+    priority,
+    hasEnoughObservations: ranked.length > 0,
+    topWrong: ranked.filter(topic => topic.metrics.wrong > 0).sort((left, right) => right.metrics.wrong - left.metrics.wrong || right.metrics.valid - left.metrics.valid || byName(left, right)).slice(0, 5),
+    topBlank: ranked.filter(topic => topic.metrics.blank > 0).sort((left, right) => right.metrics.blank - left.metrics.blank || right.metrics.valid - left.metrics.valid || byName(left, right)).slice(0, 5),
+    topStrong: ranked.filter(topic => topic.reading === "strong").sort((left, right) => (right.metrics.success ?? 0) - (left.metrics.success ?? 0) || byName(left, right)).slice(0, 5),
   };
 }

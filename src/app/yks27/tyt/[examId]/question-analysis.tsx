@@ -19,7 +19,7 @@ function QuestionRow({ subject, question }: { subject: string; question: Questio
     <TableCell data-cell="subject">{subject}</TableCell>
     <TableCell data-cell="topic" className="max-w-sm break-words"><Link href={`/yks27/tyt/topics?subject=${encodeURIComponent(question.subject_id)}&q=${encodeURIComponent(question.topic.name)}`} className="hover:text-accent hover:underline">{question.topic.name}</Link>{question.topic.needs_review ? <span className="mt-1 block text-xs text-muted">Konu adı inceleme bekliyor</span> : null}</TableCell>
     <TableCell data-cell="correct" className="text-sm"><span className="text-muted md:hidden">Doğru cevap: </span>{question.correct_answer}</TableCell>
-    <TableCell data-cell="selected" className="text-sm"><span className="text-muted md:hidden">Cevabın: </span>{question.selected_answer ?? "—"}</TableCell>
+    <TableCell data-cell="selected" className="gap-x-[0.25em] text-sm"><span className="text-muted md:hidden">Cevabın: </span>{question.selected_answer ?? "—"}</TableCell>
     <TableCell data-cell="status" className={`font-medium ${status === "correct" ? "text-correct" : status === "incorrect" ? "text-incorrect" : ""}`}>{status === "cancelled" ? "İptal · Doğru sayıldı" : statusLabels[status]}</TableCell>
     <TableCell data-cell="solution">{url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${subject} ${question.question_number}. soru: Çözümü aç (yeni sekme)`} className="inline-flex items-center gap-2 text-accent hover:underline">Çözümü aç<ExternalLink size={14} aria-hidden="true" /></a> : <span className="inline-flex min-h-11 items-center text-muted">Bağlantı yok</span>}</TableCell>
   </TableRow>;
@@ -57,13 +57,12 @@ export function QuestionAnalysis({ groups }: { groups: QuestionGroup[] }) {
     <p className="mb-4 text-xs leading-6 text-muted">DC: Doğru cevap · ÖC: Öğrenci cevabı. İptal sorular doğru sayılmıştır. Konu adları kayıtlı biçimleriyle gösterilir.</p>
     <div id="question-results" className="flex flex-col gap-3">{visible.map(group => <details key={`${group.subject.id}:${filter}`} open={subject !== "all" || filter !== "all"} id={`questions-${group.subject.id}`} className="scroll-mt-6 rounded-xl border border-border bg-surface">
       <summary className="min-h-11 px-4 py-4"><h3 className="inline font-semibold">{group.subject.name} <span className="font-normal text-muted">· {group.filtered.length} / {group.questions.length} soru</span></h3></summary>
-      {!group.filtered.length ? <p className="p-4 text-muted">Bu filtreye uygun soru yok.</p> : <div role="region" aria-label={`${group.subject.name} konu analizi`} tabIndex={0} className="overflow-x-auto rounded-b-xl border-t border-border">
-        <Table className="yks-question-table"><TableCaption className="sr-only">{group.subject.name} soru ve konu analizi</TableCaption>
-          <colgroup>{[6, 18, 30, 7, 7, 16, 16].map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
-          <TableHeader><TableRow>{["No", "Ders", "Konu", "DC", "ÖC", "Sonuç", "Çözüm"].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
-          <TableBody>{group.filtered.map(question => <QuestionRow key={question.id} subject={group.subject.name} question={question} />)}</TableBody>
-        </Table>
-      </div>}
+      {!group.filtered.length ? <p className="p-4 text-muted">Bu filtreye uygun soru yok.</p> : <Table className="yks-question-table" containerProps={{ className: "rounded-b-xl border-t border-border", role: "region", "aria-label": `${group.subject.name} konu analizi`, tabIndex: 0 }}>
+        <TableCaption className="sr-only">{group.subject.name} soru ve konu analizi</TableCaption>
+        <colgroup>{[6, 18, 30, 7, 7, 16, 16].map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
+        <TableHeader><TableRow>{["No", "Ders", "Konu", "DC", "ÖC", "Sonuç", "Çözüm"].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{group.filtered.map(question => <QuestionRow key={question.id} subject={group.subject.name} question={question} />)}</TableBody>
+      </Table>}
     </details>)}</div>
   </section>;
 }
