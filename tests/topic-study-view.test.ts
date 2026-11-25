@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
+import { importTytExam } from "../src/lib/db/exam-import";
+import { clearStudyGroup, readStudyAnalysis, readStudyCatalog, setStudyGroups } from "../src/lib/db/topic-study";
 import {
   countExamsAroundDate, formatStudyDate, isStudyDate, istanbulToday,
   parseStudyAnalysis, parseStudyCatalog, parseStudyClearResult, parseStudySaveResult,
   studyBuckets,
 } from "../src/lib/topic-study-view";
+import { setupTopicDatabase, topicFixtureReport } from "./topic-db-fixtures";
 
 const examId = "00000000-0000-0000-0000-000000000001";
 const groupId = "00000000-0000-0000-0000-000000000002";
@@ -122,21 +123,17 @@ test("write parsers require explicit successful results and typed counts/clear f
   for (const value of [null, {}, { status: "cleared", group_id: groupId, cleared: "false" }, { status: "cleared", group_id: "bad", cleared: true }]) assert.throws(() => parseStudyClearResult(value));
 });
 
-test("parsers consume the actual local SQL catalog and analysis outputs", async () => {
-  const db = new PGlite();
-  try {
-    await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
-    await db.exec(await readFile("supabase/schema.sql", "utf8"));
-    const rpc = async (sql: string, args: unknown[] = []) => (await db.query<{ result: unknown }>(`select ${sql} result`, args)).rows[0].result;
-    const parsedCatalog = parseStudyCatalog(await rpc("public.topic_study_catalog()"));
-    assert.equal(parsedCatalog.groups.length, 154);
-    assert.equal(parseStudyAnalysis(await rpc("public.tyt_study_analysis($1::uuid,true)", [examId]), true).status, "unavailable");
-    await db.exec("insert into public.app_sessions values ('study-parser-admin','admin',null,now()+interval '1 hour');");
-    const [report] = JSON.parse(await readFile("tests/fixtures/tyt/goldens.json", "utf8")) as unknown[];
-    const imported = await rpc("public.import_tyt_exam($1::jsonb,'study-parser-admin')", [JSON.stringify(report)]) as { exam_id: string };
-    assert.equal(parseStudyAnalysis(await rpc("public.tyt_study_analysis($1::uuid,false)", [imported.exam_id]), false).status, "available");
-    assert.equal(parseStudyAnalysis(await rpc("public.tyt_study_analysis($1::uuid,true)", [imported.exam_id]), true).status, "available");
-    assert.equal(parseStudySaveResult(await rpc("public.set_topic_group_study($1::uuid[],'2020-01-01',false,'study-parser-admin')", [[parsedCatalog.groups[0].id]])).saved, 1);
-    assert.equal(parseStudyClearResult(await rpc("public.clear_topic_group_study($1::uuid,'study-parser-admin')", [parsedCatalog.groups[0].id])).cleared, true);
-  } finally { await db.close(); }
+test("SQLite study operations return the DTOs used by the study view", t => {
+  const { db, adminSessionId } = setupTopicDatabase(t);
+  const actualCatalog = readStudyCatalog(db);
+  assert.equal(actualCatalog.groups.length, 154);
+  assert.equal(readStudyAnalysis(db, examId, true).status, "unavailable");
+  const imported = importTytExam(db, topicFixtureReport(), adminSessionId);
+  assert.equal(imported.status, "imported");
+  assert.ok(imported.exam_id);
+  assert.equal(readStudyAnalysis(db, imported.exam_id, false).status, "available");
+  assert.equal(readStudyAnalysis(db, imported.exam_id, true).status, "available");
+  const firstGroup = actualCatalog.groups[0].id;
+  assert.equal(setStudyGroups(db, adminSessionId, { groupIds: [firstGroup], completedOn: "2020-01-01", overwrite: false }).saved, 1);
+  assert.equal(clearStudyGroup(db, adminSessionId, firstGroup).cleared, true);
 });

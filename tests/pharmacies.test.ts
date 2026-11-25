@@ -270,7 +270,7 @@ test("İstanbul performs one fixed Turkpidya city request and limits shared cach
   assert.equal(data.dutyDateStatus, "verified");
   assert.equal(data.freshness.freshUntil, "2026-11-10T21:00:00.000Z");
   assert.equal(data.freshness.expiresAt, data.freshness.freshUntil);
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), "public, must-revalidate, s-maxage=300");
+  assert.equal(response.headers.get("cdn-cache-control"), "public, must-revalidate, s-maxage=300");
   assert.equal(data.source.datasetUrl, turkpidyaFixture.attribution.url);
 });
 
@@ -279,10 +279,10 @@ test("İstanbul honors shorter upstream lifetimes and Age without restarting fre
     "Cache-Control": "public, must-revalidate, max-age=224, s-maxage=224", Age: "197",
   }), istanbulNow);
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), "public, must-revalidate, s-maxage=27");
+  assert.equal(response.headers.get("cdn-cache-control"), "public, must-revalidate, s-maxage=27");
   assert.equal(data.freshness.expiresAt, "2026-11-10T20:55:27.000Z");
   const later = await createPharmacyResponse("istanbul", async () => data, () => new Date("2026-11-10T20:55:20Z"));
-  assert.equal(later.headers.get("vercel-cdn-cache-control"), "public, must-revalidate, s-maxage=7");
+  assert.equal(later.headers.get("cdn-cache-control"), "public, must-revalidate, s-maxage=7");
   const expired = await createPharmacyResponse("istanbul", async () => data, () => new Date("2026-11-10T20:55:27Z"));
   assert.equal(expired.status, 503);
   assert.deepEqual((await expired.json()).pharmacies, []);
@@ -295,7 +295,7 @@ test("İstanbul hard expiry also stops a current-duty list at its provided duty 
   const { response, data } = await snapshot("istanbul", async () => turkpidyaResponse(payload), at);
   assert.equal(data.dutyDateStatus, "verified");
   assert.equal(data.freshness.expiresAt, "2026-11-11T06:00:00.000Z");
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), "public, must-revalidate, s-maxage=8");
+  assert.equal(response.headers.get("cdn-cache-control"), "public, must-revalidate, s-maxage=8");
 });
 
 test("İstanbul does not serve an upstream response whose positive lifetime is exhausted", async () => {
@@ -331,7 +331,7 @@ test("İstanbul serves live-only upstream responses without cache reuse or failu
       const data: PharmacyResponse = await response.json();
       assert.equal(response.status, 200, cacheControl);
       assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.equal(response.headers.get("vercel-cdn-cache-control"), null);
+      assert.equal(response.headers.get("cdn-cache-control"), null);
       assert.equal(response.headers.get("retry-after"), null);
       assert.equal(data.pharmacies.length, 39);
       assert.equal(data.dutyDateStatus, "verified");
@@ -503,17 +503,17 @@ test("uses a shared İzmir lifetime and recalculates CDN age against the origina
   const { response, data } = await snapshot("izmir", async () => Response.json([municipalRow]));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "public, max-age=0, must-revalidate");
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), "public, s-maxage=900, stale-if-error=85500");
+  assert.equal(response.headers.get("cdn-cache-control"), "public, s-maxage=900, stale-if-error=85500");
   assert.deepEqual(data.source, pharmacyCities.izmir.source);
   assert.equal(data.lastSuccessfulFetchAt, noon);
   assert.equal(data.dutyDateStatus, "reported-today");
   const age = await createPharmacyResponse("izmir", async () => data, () => new Date(day + "T12:10:00.000Z"));
-  assert.equal(age.headers.get("vercel-cdn-cache-control"), "public, s-maxage=300, stale-if-error=85500");
+  assert.equal(age.headers.get("cdn-cache-control"), "public, s-maxage=300, stale-if-error=85500");
 });
 
 test("midnight, overnight notes and the fallback expiry are independent of cache freshness", async () => {
   const { response, data } = await snapshot("izmir", async () => Response.json([municipalRow]), day + "T20:59:52.700Z");
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), "public, s-maxage=7, stale-if-error=86393");
+  assert.equal(response.headers.get("cdn-cache-control"), "public, s-maxage=7, stale-if-error=86393");
   assert.equal(data.freshness.cacheUntil, day + "T21:14:52.700Z");
   assert.equal(data.freshness.freshUntil, day + "T21:00:00.000Z");
   assert.equal(getPharmacyFreshness(data, Date.parse(day + "T20:59:59.999Z")), "fresh");
@@ -553,7 +553,7 @@ test("mixed duty dates are never cacheable or treated as today's complete schedu
   assert.equal(data.pharmacies.length, 2);
   assert.equal(getPharmacyFreshness(data, Date.parse(noon)), "stale");
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), null);
+  assert.equal(response.headers.get("cdn-cache-control"), null);
 });
 
 test("coalesces concurrent provider misses and never retries a 429 before Retry-After", async () => {
@@ -605,7 +605,7 @@ test("the İstanbul per-call timeout aborts the request and returns a safe cold-
   }, istanbulNow);
   assert.equal(calls, 1);
   assert.equal(response.status, 503);
-  assert.equal(response.headers.get("vercel-cdn-cache-control"), null);
+  assert.equal(response.headers.get("cdn-cache-control"), null);
   assert.doesNotMatch(JSON.stringify(data), /private details/);
   assert.deepEqual(data.pharmacies, []);
 });

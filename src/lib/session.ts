@@ -1,36 +1,61 @@
 import "server-only";
-import { cache } from "react";
-import { createHmac, randomBytes } from "node:crypto";
-import { isIP } from "node:net";
+import { randomBytes } from "node:crypto";
+import { getSessionCookie } from "better-auth/cookies";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { configured, db } from "./storage";
+import { cache } from "react";
+import { createAdminAuth } from "./admin-auth";
+import { hash, readAuthConfig, type AuthConfig } from "./auth-config";
+import { revokeAdminSession } from "./db/admin-session";
+import { getDatabase, openDatabase, transaction } from "./db/connection";
+import { consumeLoginAttempt } from "./db/login-attempts";
+import { createViewerSession, deleteViewerSession, hasViewerSession, listViewerPins, VIEWER_SESSION_SECONDS } from "./db/viewer-access";
 import { loginHref } from "./yks-navigation";
 
-type Session = { token_hash: string; role: "admin" | "viewer"; pin_id: string | null; expires_at: string };
-export type ViewerPin = { id: string; label: string; expires_at: string; revoked: boolean; created_at: string };
-const cookieName = "yks_session";
-export function hash(value: string) {
-  if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET eksik.");
-  return createHmac("sha256", process.env.SESSION_SECRET).update(value).digest("hex");
+export { hash } from "./auth-config";
+
+const viewerCookieName = "yks_viewer_session";
+let adminAuth: ReturnType<typeof createAdminAuth> | undefined;
+
+function getAdminAuth(settings: AuthConfig) {
+  if (!adminAuth) {
+    const db = getDatabase();
+    const location = db.location();
+    if (!location) throw new Error("Yönetici oturumu için dosya tabanlı veritabanı gerekli.");
+    // Keep Better Auth's asynchronous adapter separate from synchronous app transactions.
+    adminAuth = createAdminAuth(openDatabase(location, { seed: false }), settings, db);
+  }
+  return adminAuth;
 }
 
-// Only deduplicate within the current React server request. Revocation and
-// expiry are rechecked on every new request; never use a shared/TTL auth cache.
+function viewerTokenHash(token: string | undefined) {
+  return token && /^[a-f0-9]{64}$/.test(token) ? hash(token) : null;
+}
+
+async function readAdminCookie(settings: AuthConfig, request: Headers) {
+  if (!getSessionCookie(request)) return null;
+  const auth = getAdminAuth(settings);
+  const sessionId = await auth.readSessionId(request);
+  return { cookie: auth.sessionCookie, session: sessionId ? { sessionId, adminId: settings.adminId } : null };
+}
+
+function clearAdminCookie(jar: Awaited<ReturnType<typeof cookies>>, cookie: ReturnType<typeof createAdminAuth>["sessionCookie"]) {
+  jar.set(cookie.name, "", { ...cookie.attributes, sameSite: "lax", maxAge: 0 });
+}
+
+// Deduplicate only within this render. PDF confirmation also rechecks after parsing.
 export const session = cache(readSession);
 
-// Confirmation must bypass request memoization after the CPU-bound PDF parse.
 export async function readSession() {
-  if (!configured()) return null;
-  const token = (await cookies()).get(cookieName)?.value;
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-  const [record] = await db<Session[]>(`app_sessions?token_hash=eq.${hash(token)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=*&limit=1`);
-  if (!record) return null;
-  if (record.role === "viewer") {
-    const [pin] = await db<ViewerPin[]>(`viewer_pins?id=eq.${record.pin_id}&revoked=eq.false&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=id&limit=1`);
-    if (!pin) return null;
+  const settings = readAuthConfig();
+  if (!settings) return null;
+  const request = await headers();
+  if (getSessionCookie(request)) {
+    const admin = await getAdminAuth(settings).read(request);
+    if (admin) return admin;
   }
-  return record;
+  const tokenHash = viewerTokenHash((await cookies()).get(viewerCookieName)?.value);
+  return tokenHash && hasViewerSession(getDatabase(), tokenHash) ? { role: "viewer" as const } : null;
 }
 
 export async function requireSession(returnTo = "/yks27") {
@@ -47,33 +72,57 @@ export async function requireAdmin() {
 
 export async function getAdminPins() {
   await requireAdmin();
-  const pins = await db<ViewerPin[]>("viewer_pins?select=id,label,expires_at,revoked,created_at&order=created_at.desc");
-  const now = Date.now();
-  return pins.map(pin => ({ ...pin, status: pin.revoked ? "İptal edildi" : Date.parse(pin.expires_at) <= now ? "Süresi doldu" : "Aktif" }));
+  return listViewerPins(getDatabase());
 }
 
-export async function createSession(role: Session["role"], pinId: string | null = null) {
-  await destroySession();
+export async function signInAdmin(email: string, password: string) {
+  const settings = readAuthConfig();
+  if (!settings) return false;
+  const [request, jar] = await Promise.all([headers(), cookies()]);
+  const previousViewer = viewerTokenHash(jar.get(viewerCookieName)?.value);
+  const result = await getAdminAuth(settings).signIn(request, email, password, previousViewer);
+  if (!result) return false;
+  if (previousViewer) jar.delete(viewerCookieName);
+  return true;
+}
+
+export async function signInViewer(pin: string) {
+  const settings = readAuthConfig();
+  if (!settings) return false;
+  const [request, jar] = await Promise.all([headers(), cookies()]);
+  const previousAdmin = await readAdminCookie(settings, request);
   const token = randomBytes(32).toString("hex");
-  const maxAge = role === "admin" ? 60 * 60 * 12 : 60 * 60 * 24;
-  await db("app_sessions", { method: "POST", body: JSON.stringify({ token_hash: hash(token), role, pin_id: pinId, expires_at: new Date(Date.now() + maxAge * 1000).toISOString() }) });
-  (await cookies()).set(cookieName, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge });
+  const created = createViewerSession(getDatabase(), hash(`pin:${pin}`), hash(token), {
+    previousViewerHash: viewerTokenHash(jar.get(viewerCookieName)?.value),
+    previousAdmin: previousAdmin?.session,
+  });
+  if (!created) return false;
+  if (previousAdmin) clearAdminCookie(jar, previousAdmin.cookie);
+  jar.set(viewerCookieName, token, { httpOnly: true, secure: settings.secureCookies, sameSite: "lax", path: "/", maxAge: VIEWER_SESSION_SECONDS });
+  return true;
 }
 
 export async function destroySession() {
-  const jar = await cookies();
-  const token = jar.get(cookieName)?.value;
-  if (token && /^[a-f0-9]{64}$/.test(token)) await db(`app_sessions?token_hash=eq.${hash(token)}`, { method: "DELETE" });
-  jar.delete(cookieName);
+  const settings = readAuthConfig();
+  const [request, jar] = await Promise.all([headers(), cookies()]);
+  const viewerToken = jar.get(viewerCookieName)?.value;
+  if (settings) {
+    const admin = await readAdminCookie(settings, request);
+    const tokenHash = viewerTokenHash(viewerToken);
+    if (admin?.session || tokenHash) {
+      const db = getDatabase();
+      transaction(db, () => {
+        if (admin?.session) revokeAdminSession(db, admin.session.sessionId, admin.session.adminId);
+        if (tokenHash) deleteViewerSession(db, tokenHash);
+      });
+    }
+    if (admin) clearAdminCookie(jar, admin.cookie);
+  } else if (getSessionCookie(request) || viewerToken) {
+    throw new Error("Oturum ayarları eksik.");
+  }
+  jar.delete(viewerCookieName);
 }
 
 export async function allowLogin() {
-  // Vercel supplies this header at ingress. Without a trusted address,
-  // use the existing global backstop and let self-hosted ingress limit per client.
-  const ip = process.env.VERCEL === "1" ? (await headers()).get("x-vercel-forwarded-for") : null;
-  if (ip && isIP(ip)) {
-    const perIp = await db<boolean>("rpc/consume_login_attempt", { method: "POST", body: JSON.stringify({ bucket: hash(`login:${ip}`), max_attempts: 10 }) });
-    if (!perIp) return false;
-  }
-  return db<boolean>("rpc/consume_login_attempt", { method: "POST", body: JSON.stringify({ bucket: hash("login:global"), max_attempts: 300 }) });
+  return consumeLoginAttempt(getDatabase(), await headers());
 }

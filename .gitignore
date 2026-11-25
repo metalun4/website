@@ -19,7 +19,6 @@ node_modules/
 /.impeccable/review/isolated-session.json
 /src/lib/exam-import/pdf-worker.generated.mjs
 /src/lib/exam-import/pdfjs-worker.generated.mjs
-/supabase/.temp/
 .nyc_output/
 /playwright/.cache/
 
@@ -76,7 +75,6 @@ report.*.json
 /.ssh/
 
 # Local deployment configuration
-.vercel/
 .netlify/
 
 # Local AI-agent instructions, prompts, configuration, and conversation state
@@ -121,12 +119,15 @@ mcp.json
 .github/agents/
 
 # Local database credentials, dumps, backups, and security scan artifacts
-.supabase/
-supabase/.branches/
 *.dump
 *.backup
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.private.json
+.sqlite-stage-*/
+/private-exports/
 codex-security-scans/
 
 # Generated TypeScript files

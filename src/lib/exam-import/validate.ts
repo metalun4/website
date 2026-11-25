@@ -1,5 +1,5 @@
 import { ImportError, SUBJECTS, type Counts, type ParsedExam, type ParsedQuestion } from "./types";
-import { normalizeTopic, solutionUrl } from "./normalize";
+import { isCalendarDate, normalizeTopic, solutionUrl, timestampParts } from "./normalize";
 
 function ensure(ok: unknown, message: string): asserts ok { if (!ok) throw new ImportError("VALIDATION", message); }
 function counts(row: Counts) {
@@ -17,7 +17,8 @@ export function answerCounts(qs: ParsedQuestion[]): Counts {
 export function validateExam(report: ParsedExam): void {
   const e = report.exam;
   ensure(e.exam_type === "TYT" && e.name.trim().length > 0 && e.name.length <= 300 && !/[\u0000\ufffd]/.test(e.name), "TYT sınav başlığı okunamadı.");
-  ensure(/^\d{4}-\d{2}-\d{2}$/.test(e.exam_date) && new Date(e.exam_date).toISOString().slice(0, 10) === e.exam_date, "Sınav tarihi geçersiz.");
+  ensure(isCalendarDate(e.exam_date), "Sınav tarihi geçersiz.");
+  ensure(e.report_generated_at === null || timestampParts(e.report_generated_at), "Rapor oluşturulma tarihi geçersiz.");
   ensure(e.score === null || (Number.isFinite(e.score) && e.score >= 0 && e.score <= 9999.99), "Puan geçersiz.");
   ensure(e.total_questions === 120 && report.questions.length === 120, "TYT raporunda tam 120 soru bulunmalı.");
   const unique = new Set<string>();

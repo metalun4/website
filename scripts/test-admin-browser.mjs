@@ -5,8 +5,9 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 export async function testAdminBrowser({ origin, cookie, examId, examName }) {
-  const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE);
-  const browser = await chromium.launch({ headless: true, channel: "msedge" });
+  const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE || "@playwright/test");
+  const channel = process.env.YKS_BROWSER_CHANNEL || undefined;
+  const browser = await chromium.launch({ headless: true, channel });
   const firstSubmission = Promise.withResolvers();
 
   try {
@@ -15,8 +16,9 @@ export async function testAdminBrowser({ origin, cookie, examId, examName }) {
       colorScheme: "dark",
       reducedMotion: "reduce",
     });
-    const [name, value] = cookie.split("=");
-    await context.addCookies([{ name, value, url: origin, httpOnly: true }]);
+    const separator = cookie.indexOf("=");
+    const name = cookie.slice(0, separator), value = cookie.slice(separator + 1);
+    await context.addCookies([{ name, value, domain: new URL(origin).hostname, path: "/", httpOnly: true, secure: true }]);
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));

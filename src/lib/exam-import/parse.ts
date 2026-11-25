@@ -63,9 +63,11 @@ export function parsePdf(pdf: ExtractedPdf): ParsedExam {
   const date = dateRow?.text.match(/Sınav Tarihi\s+(\d{1,2}\.\d{1,2}\.\d{4})/)?.[1];
   if (!name || !date) fail("Sınavın kendi başlığı ve tarihi okunamadı.");
   if (!/TYT/i.test(name) || /AYT|BİRLEŞTİRİLMİŞ/i.test(name)) fail("Yalnızca bireysel TYT raporları içe aktarılabilir.");
+  const examDate = turkishDate(date);
   const classLabel = dateRow?.text.match(/Sınıf\s+(.+)$/)?.[1]?.trim() ?? null;
   const generated = p1.filter(r => r.y > first.height * .9).map(r => r.text).join(" ").match(/(\d{1,2}\.\d{1,2}\.\d{4})\s+(\d{2}:\d{2}:\d{2})/);
   if (generated && !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(generated[2])) fail("Rapor oluşturulma saati geçersiz.");
+  const reportGeneratedAt = generated ? `${turkishDate(generated[1])}T${generated[2]}` : null;
   const statRows = p1.slice(ders + 1, ranking);
   const statHeader = statRows.find(r => fold(r.text).startsWith("ders soru"));
   if (!statHeader) fail("Ders tablosu başlıkları eksik.");
@@ -133,7 +135,7 @@ export function parsePdf(pdf: ExtractedPdf): ParsedExam {
   }
   const institution = header[0] && !/(ad soyad|numara|sinav|kitapcik|sinif)/.test(fold(header[0].text)) ? header[0].text : null;
   const report: ParsedExam = {
-    exam: { exam_type: "TYT", name, exam_date: turkishDate(date), institution_name: institution, class_label: classLabel, score: values[1] ? turkishNumber(values[1]) : null, total_questions: total.question_count, total_correct: total.correct_count, total_wrong: total.wrong_count, total_blank: total.blank_count, total_net: total.net, average_net: total.average_net, report_generated_at: generated ? `${turkishDate(generated[1])}T${generated[2]}` : null, source_pdf_path: null },
+    exam: { exam_type: "TYT", name, exam_date: examDate, institution_name: institution, class_label: classLabel, score: values[1] ? turkishNumber(values[1]) : null, total_questions: total.question_count, total_correct: total.correct_count, total_wrong: total.wrong_count, total_blank: total.blank_count, total_net: total.net, average_net: total.average_net, report_generated_at: reportGeneratedAt, source_pdf_path: null },
     subjects, rankings, questions, warnings: [],
   };
   const mapped = questions.filter(q => q.solution_url).length;

@@ -212,7 +212,7 @@ export async function createPharmacyResponse(city: PharmacyCity, loadFeed: LoadF
     const headers: Record<string, string> = { "Cache-Control": "no-store" };
     if (remaining > 0 && data.freshness.cacheUntil) {
       headers["Cache-Control"] = "public, max-age=0, must-revalidate";
-      headers["Vercel-CDN-Cache-Control"] = "public, must-revalidate, s-maxage=" + remaining;
+      headers["CDN-Cache-Control"] = "public, must-revalidate, s-maxage=" + remaining;
     }
     if (retryAfter) headers["Retry-After"] = String(retryAfter);
     return Response.json(data, { headers });
@@ -226,7 +226,7 @@ export async function createPharmacyResponse(city: PharmacyCity, loadFeed: LoadF
     const headers: Record<string, string> = { "Cache-Control": "no-store", "Retry-After": String(retryAfter) };
     if (freshness === "fresh" && data.coverage.status === "partial" && partialSeconds > 0) {
       headers["Cache-Control"] = "public, max-age=0, must-revalidate";
-      headers["Vercel-CDN-Cache-Control"] = "public, s-maxage=" + partialSeconds;
+      headers["CDN-Cache-Control"] = "public, s-maxage=" + partialSeconds;
     }
     return Response.json(data, { headers });
   }
@@ -235,7 +235,7 @@ export async function createPharmacyResponse(city: PharmacyCity, loadFeed: LoadF
   return Response.json(data, {
     headers: {
       "Cache-Control": "public, max-age=0, must-revalidate",
-      "Vercel-CDN-Cache-Control": `public, s-maxage=${sharedSeconds}, stale-if-error=${Math.max(0, remaining - sharedSeconds)}`,
+      "CDN-Cache-Control": `public, s-maxage=${sharedSeconds}, stale-if-error=${Math.max(0, remaining - sharedSeconds)}`,
     },
   });
 }

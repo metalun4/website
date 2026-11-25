@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { goldens, fixtureBytes, fixtureReport } from "./fixtures";
 import { extractPdf, MAX_PDF_BYTES } from "../src/lib/exam-import/extract";
-import { parsePdf } from "../src/lib/exam-import/parse";
+import { lines, parsePdf } from "../src/lib/exam-import/parse";
 import { validateExam } from "../src/lib/exam-import/validate";
 import { normalizeTopic, turkishDate, turkishNumber, solutionUrl } from "../src/lib/exam-import/normalize";
 import { resolveTopic } from "../src/lib/exam-import/topics";
@@ -100,6 +100,23 @@ test("Turkish numbers, dates and external-link validation", () => {
   assert.equal(turkishDate("09.10.2026"), "2026-10-09");
   assert.throws(() => turkishDate("31.02.2026"));
   for (const url of ["javascript:alert(1)", "file:///tmp/a", "https://user:pass@example.com/"]) assert.equal(solutionUrl(url), null);
+});
+test("a year-zero date is rejected in an otherwise valid TYT report", async () => {
+  const layout = await extractPdf(await fixtureBytes(goldens[0].file));
+  const report = parsePdf(layout);
+  const header = lines(layout.pages[0].text).find(row => row.text.includes("Sınav Tarihi"));
+  const dateBox = header?.boxes.find(box => /\d{1,2}\.\d{1,2}\.\d{4}/.test(box.text));
+  assert.ok(dateBox);
+  dateBox.text = dateBox.text.replace(/\.\d{4}\b/, ".0000");
+  assert.throws(() => parsePdf(layout), { name: "ImportError", code: "DATE", message: "Sınav tarihi geçersiz." });
+
+  const examDate = report.exam.exam_date;
+  report.exam.exam_date = `0000${examDate.slice(4)}`;
+  assert.throws(() => validateExam(report), /Sınav tarihi geçersiz/);
+  report.exam.exam_date = examDate;
+  report.exam.report_generated_at = "0000-09-04T12:30:00";
+  assert.throws(() => validateExam(report), /Rapor oluşturulma tarihi geçersiz/);
+  assert.equal(turkishDate("01.01.0001"), "0001-01-01");
 });
 test("confirmation receipts are bound to the file, parsed report, admin session, and expiry", () => {
   const token = signReceipt("file", "report", "session", "secret", 1000);
