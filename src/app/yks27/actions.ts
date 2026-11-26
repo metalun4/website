@@ -54,9 +54,7 @@ export async function deleteExam(_: ActionState, form: FormData): Promise<Action
       db.prepare("DELETE FROM exams WHERE id = ?").run(id.toLowerCase());
     });
   } catch (error) { return { error: errorText(error) }; }
-  revalidatePath("/yks27/tyt");
-  revalidatePath("/yks27/tyt/dashboard");
-  revalidatePath("/yks27/admin");
+  revalidatePath("/yks27", "layout");
   return { success: "Kayıt silindi." };
 }
 

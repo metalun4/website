@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import Chart, { type Series } from "./chart";
 import { chartScaleDomain } from "./chart-model";
-import { subjects } from "./data";
+import { subjects as tytSubjects, type ExamSection } from "./data";
 import { SegmentedControl } from "./segmented-control";
 
 type SubjectPoint = {
@@ -16,6 +16,9 @@ export type AnalyticsExam = {
   id: string;
   name: string;
   date: string;
+  href?: string;
+  muted?: boolean;
+  note?: string | null;
   net: number | null;
   trend: number | null;
   outperformed: number | null;
@@ -24,7 +27,7 @@ export type AnalyticsExam = {
   dps: number | null;
   subjects: readonly SubjectPoint[];
 };
-type SubjectKey = (typeof subjects)[number]["key"];
+type SubjectKey = string;
 type ChartView = {
   title: string;
   description: ReactNode;
@@ -48,10 +51,7 @@ const accuracyMetrics = [
   { value: "accuracy", label: "Doğruluk" },
   { value: "dps", label: "DPS" },
 ] as const;
-const subjectOptions = subjects.map(subject => ({ value: subject.key, label: subject.label }));
-const scopeOptions = [{ value: "overall" as const, label: "Genel" }, ...subjectOptions];
-
-function subjectAt(key: SubjectKey) {
+function subjectAt(subjects: readonly ExamSection[], key: SubjectKey) {
   const index = subjects.findIndex(subject => subject.key === key);
   return { index: index < 0 ? 0 : index, subject: subjects[index < 0 ? 0 : index] };
 }
@@ -85,8 +85,10 @@ function AnalyticsSection({ title, description, controls, children, note }: {
   </section>;
 }
 
-function OverallPerformance({ exams, trendIncludesHidden }: { exams: readonly AnalyticsExam[]; trendIncludesHidden: boolean }) {
-  const [metric, setMetric] = useState<(typeof overallMetrics)[number]["value"]>("trend");
+function OverallPerformance({ exams, trendIncludesHidden, showOverallIndex }: { exams: readonly AnalyticsExam[]; trendIncludesHidden: boolean; showOverallIndex: boolean }) {
+  const [selected, setMetric] = useState<(typeof overallMetrics)[number]["value"]>("trend");
+  const metric = !showOverallIndex && selected === "index" ? "trend" : selected;
+  const options = showOverallIndex ? overallMetrics : overallMetrics.filter(item => item.value !== "index");
   const ready = exams.some(exam => exam.trend !== null && Number.isFinite(exam.trend));
   const views: Record<(typeof overallMetrics)[number]["value"], ChartView> = {
     trend: {
@@ -114,16 +116,17 @@ function OverallPerformance({ exams, trendIncludesHidden }: { exams: readonly An
     },
   };
   const view = views[metric];
-  return <AnalyticsSection title="Genel performans" description="Bir metrik seç. Net eğilimi son 3 denemenin ortalamasıdır; diğer metrikler o sınavın kendi sonucudur." controls={<SegmentedControl label="Metrik" value={metric} options={overallMetrics} onChange={setMetric} />}>
+  return <AnalyticsSection title="Genel performans" description="Bir metrik seç. Net eğilimi son 3 denemenin ortalamasıdır; diğer metrikler o sınavın kendi sonucudur." controls={<SegmentedControl label="Metrik" value={metric} options={options} onChange={setMetric} />}>
     {metric === "trend" && !ready ? <p className="mb-3 text-xs leading-5 text-muted" role="status">Bu aralıkta 3 ardışık geçerli net yok. Eğilim çizgisi boş kalır; gerçek netler gösterilir.</p> : null}
     <Chart exams={exams} {...view} />
   </AnalyticsSection>;
 }
 
-function SubjectPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
+function SubjectPerformance({ exams, subjects }: { exams: readonly AnalyticsExam[]; subjects: readonly ExamSection[] }) {
+  const subjectOptions = subjects.map(subject => ({ value: subject.key, label: subject.label }));
   const [metric, setMetric] = useState<(typeof subjectMetrics)[number]["value"]>("relative");
   const [subjectKey, setSubjectKey] = useState<SubjectKey>(subjects[0].key);
-  const { index, subject } = subjectAt(subjectKey);
+  const { index, subject } = subjectAt(subjects, subjectKey);
   const showSmallAverageHint = metric === "index" && isSmallAverageSubject(subjectKey);
   function chooseSubject(key: SubjectKey) {
     setSubjectKey(key);
@@ -152,7 +155,7 @@ function SubjectPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
       };
   return <AnalyticsSection
     title="Ders performansı"
-    description="Bir ders ve bir metrik seç. Değerler o dersin kendi ortalamasına göredir. Ders değiştirmek ölçeği değiştirmez. Fen ve sosyalde ortalama küçük olduğu için endeks çok oynar; bu derslerde göreli net varsayılandır."
+    description={`Bir ders ve bir metrik seç. Değerler o dersin kendi ortalamasına göredir. Ders değiştirmek ölçeği değiştirmez.${subjects === tytSubjects ? " Fen ve sosyalde ortalama küçük olduğu için endeks çok oynar; bu derslerde göreli net varsayılandır." : ""}`}
     controls={<>
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <SegmentedControl label="Metrik" value={metric} options={subjectMetrics} onChange={setMetric} />
@@ -165,10 +168,11 @@ function SubjectPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
   </AnalyticsSection>;
 }
 
-function AccuracyPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
+function AccuracyPerformance({ exams, subjects }: { exams: readonly AnalyticsExam[]; subjects: readonly ExamSection[] }) {
+  const scopeOptions = [{ value: "overall", label: "Genel" }, ...subjects.map(subject => ({ value: subject.key, label: subject.label }))];
   const [metric, setMetric] = useState<(typeof accuracyMetrics)[number]["value"]>("accuracy");
   const [scope, setScope] = useState<"overall" | SubjectKey>("overall");
-  const subject = scope === "overall" ? null : subjectAt(scope);
+  const subject = scope === "overall" ? null : subjectAt(subjects, scope);
   const domain = chartScaleDomain(exams.flatMap(exam => [
     exam.accuracy,
     exam.dps,
@@ -198,19 +202,21 @@ function AccuracyPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
       <SegmentedControl label="Metrik" value={metric} options={accuracyMetrics} onChange={setMetric} />
       <SegmentedControl label="Kapsam" value={scope} options={scopeOptions} onChange={setScope} />
     </div>}
-    note="DPS = 200 × doğruluk × işaretleme oranı / (doğruluk + işaretleme oranı). Oranlar 0–1 aralığındadır. Türkçe ve matematik 40, sosyal ve fen 20 sorudur."
+    note={`DPS = 200 × doğruluk × işaretleme oranı / (doğruluk + işaretleme oranı). Oranlar 0–1 aralığındadır.${subjects === tytSubjects ? " Türkçe ve matematik 40, sosyal ve fen 20 sorudur." : ""}`}
   >
     <Chart exams={exams} {...view} />
   </AnalyticsSection>;
 }
 
-export function AdvancedAnalytics({ exams, trendIncludesHidden = false }: {
+export function AdvancedAnalytics({ exams, trendIncludesHidden = false, subjects = tytSubjects, showOverallIndex = true }: {
   exams: readonly AnalyticsExam[];
   trendIncludesHidden?: boolean;
+  subjects?: readonly ExamSection[];
+  showOverallIndex?: boolean;
 }) {
   return <div className="flex w-full min-w-0 flex-col gap-8 pt-1">
-    <OverallPerformance exams={exams} trendIncludesHidden={trendIncludesHidden} />
-    <SubjectPerformance exams={exams} />
-    <AccuracyPerformance exams={exams} />
+    <OverallPerformance exams={exams} trendIncludesHidden={trendIncludesHidden} showOverallIndex={showOverallIndex} />
+    <SubjectPerformance exams={exams} subjects={subjects} />
+    <AccuracyPerformance exams={exams} subjects={subjects} />
   </div>;
 }

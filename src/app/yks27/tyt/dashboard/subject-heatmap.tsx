@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { dateLabel, number } from "../data";
+import { dateLabel, number, type ExamPartDefinition } from "../data";
+import { scopeHref, type YksScope } from "@/lib/yks-scope";
 import { heatmapRows, type HeatmapExam } from "../coach-model";
 
 // Level 0 to 4, matching heatmapLevel() bins: below 20%, then each 20-point step.
@@ -12,8 +13,8 @@ export type HeatmapSourceExam = HeatmapExam & { name: string; date: string; excl
  * Sub-subject net / question heatmap. `exams` are the visible columns. `all` is the history the recent average
  * uses, so the page passes only the included exams there. Excluded columns are faded; noted ones get a marker.
  */
-export function SubjectHeatmap({ exams, all }: { exams: readonly HeatmapSourceExam[]; all: readonly HeatmapSourceExam[] }) {
-  const rows = heatmapRows(exams, all);
+export function SubjectHeatmap({ exams, all, scope = "tyt", parts }: { exams: readonly HeatmapSourceExam[]; all: readonly HeatmapSourceExam[]; scope?: YksScope; parts?: readonly ExamPartDefinition[] }) {
+  const rows = heatmapRows(exams, all, parts);
   const anyExcluded = exams.some(exam => exam.excluded);
   const anyNoted = exams.some(exam => exam.note);
   const flagText = [anyExcluded ? "Hariç tutulan denemeler soluk görünür ve son 3 ortalamasına girmez." : "", anyNoted ? "• işaretli denemelerde not var." : ""].filter(Boolean).join(" ");
@@ -32,7 +33,7 @@ export function SubjectHeatmap({ exams, all }: { exams: readonly HeatmapSourceEx
           <TableRow>
             <TableHead scope="col" className="yks-heatmap-label">Alt ders</TableHead>
             {exams.map(exam => <TableHead key={exam.id} scope="col" className="text-center" data-excluded={exam.excluded || undefined}>
-              <Link href={`/yks27/tyt/${exam.id}`} prefetch={false} title={`${exam.name} · ${dateLabel(exam.date)}${exam.excluded ? " · Trendden hariç" : ""}`} className="text-accent hover:underline">
+              <Link href={scopeHref(scope, exam.id)} prefetch={false} title={`${exam.name} · ${dateLabel(exam.date)}${exam.excluded ? " · Trendden hariç" : ""}`} className="text-accent hover:underline">
                 {dateLabel(exam.date).slice(0, 5)}<span className="sr-only"> {exam.name}, {dateLabel(exam.date)}{exam.excluded ? ", trendden hariç" : ""}</span>
               </Link>
               {exam.note ? <>
@@ -46,7 +47,7 @@ export function SubjectHeatmap({ exams, all }: { exams: readonly HeatmapSourceEx
         <TableBody>
           {rows.map(row => <TableRow key={row.id}>
             <TableHead scope="row" className="yks-heatmap-label">
-              {row.label}<span className="block text-xs font-normal text-muted">/ {row.questions} soru</span>
+              {row.label}{scope === "tyt" && <span className="block text-xs font-normal text-muted">/ {row.questions} soru</span>}
             </TableHead>
             {row.cells.map((cell, index) => <TableCell key={cell.examId} data-level={cell.level ?? undefined} data-excluded={exams[index]?.excluded || undefined} className="text-center">
               {cell.net === null ? <><span aria-hidden="true">—</span><span className="sr-only">Veri yok</span></> : number(cell.net)}

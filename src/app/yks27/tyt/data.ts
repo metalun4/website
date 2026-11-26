@@ -22,7 +22,16 @@ export const subjectParts = [
 ] as const;
 
 type SubjectResult = { average: number | null; correct: number | null; incorrect: number | null };
-export type ExamPart = { id: string; correct: number | null; incorrect: number | null; average: number | null };
+export type ExamPart = { id: string; questions?: number; correct: number | null; incorrect: number | null; average: number | null };
+export type ExamSection = { key: string; label: string; color: string; questions: number };
+export type ExamPartDefinition = { id: string; label: string; questions: number; section: string };
+export type ExamBreakdown = {
+  questions: number;
+  subjects: readonly ExamSection[];
+  parts: readonly ExamPartDefinition[];
+};
+
+export const tytBreakdown = { questions: 120, subjects, parts: subjectParts } satisfies ExamBreakdown;
 export type Exam = {
   score?: number | null;
   date: string;
@@ -67,27 +76,31 @@ export function dps(correct: number | null, incorrect: number | null, questions:
 const percent = (value: number | null) => value === null ? null : value * 100;
 export const difference = (a: number | null, b: number | null) => a === null || b === null ? null : a - b;
 
-export function calculateExam(exam: Exam) {
-  const results = exam.subjects.map((s, i) => ({ ...s, ...answerTotals(s.correct, s.incorrect, subjects[i].questions) }));
+export function calculateExam(exam: Exam, breakdown: ExamBreakdown = tytBreakdown) {
+  const results = breakdown.subjects.map(({ questions }, i) => {
+    const s = exam.subjects[i] ?? { correct: null, incorrect: null, average: null };
+    return { ...s, ...answerTotals(s.correct, s.incorrect, questions) };
+  });
   const net = sum(results.map(s => s.net));
   const empty = sum(results.map(s => s.empty));
   const average = exam.average_net;
-  const correct = sum(exam.subjects.map(s => s.correct));
-  const incorrect = sum(exam.subjects.map(s => s.incorrect));
+  const correct = sum(results.map(s => s.correct));
+  const incorrect = sum(results.map(s => s.incorrect));
   const ranking = ratio(exam.rank, exam.participants);
-  const parts = subjectParts.map(part => {
+  const parts = breakdown.parts.map(part => {
     const input = exam.parts?.find(p => p.id === part.id);
     const partCorrect = input?.correct ?? null;
     const partIncorrect = input?.incorrect ?? null;
+    const questions = input?.questions ?? part.questions;
     return {
       id: part.id,
       label: part.label,
       section: part.section,
-      questions: part.questions,
+      questions,
       correct: partCorrect,
       incorrect: partIncorrect,
       average: input?.average ?? null,
-      ...answerTotals(partCorrect, partIncorrect, part.questions),
+      ...answerTotals(partCorrect, partIncorrect, questions),
     };
   });
   return {
@@ -96,13 +109,13 @@ export function calculateExam(exam: Exam) {
     relative: difference(net, average),
     index: percent(ratio(net, average)),
     accuracy: percent(accuracy(correct, incorrect)),
-    dps: dps(correct, incorrect, 120),
+    dps: dps(correct, incorrect, breakdown.questions),
     subjects: results.map((s, i) => ({
       ...s,
       relative: difference(s.net, s.average),
       index: percent(ratio(s.net, s.average)),
       accuracy: percent(accuracy(s.correct, s.incorrect)),
-      dps: dps(s.correct, s.incorrect, subjects[i].questions),
+      dps: dps(s.correct, s.incorrect, breakdown.subjects[i].questions),
     })),
     parts,
   };

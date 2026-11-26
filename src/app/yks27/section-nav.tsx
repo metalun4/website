@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { commonHref, scopeFromTrack, scopeHref } from "@/lib/yks-scope";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,20 +10,25 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTr
 
 export function SectionNav({ admin, onNavigate }: { admin: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const search = useSearchParams();
+  const ayt = pathname.startsWith("/yks27/ayt") || search.get("exam") === "ayt";
+  const track = scopeFromTrack(search.get("track") ?? undefined);
+  const scope = ayt ? track : "tyt";
   const links = [
-    { href: "/yks27", label: "Genel bakış" },
+    { href: commonHref(scope, "/yks27"), label: "Genel bakış" },
     { href: "/yks27/tyt", label: "TYT denemeleri" },
-    { href: "/yks27/tyt/dashboard", label: "Gelişim paneli" },
-    { href: "/yks27/tyt/topics", label: "Konu başarısı" },
-    { href: "/yks27/tyt/study", label: "İşlenen konular" },
-    { href: "/yks27/ayt", label: "AYT" },
-    ...(admin ? [{ href: "/yks27/admin", label: "Yönetim" }] : []),
+    { href: scopeHref(track, ""), label: "AYT Denemeleri" },
+    { href: scopeHref(scope, "dashboard"), label: "Gelişim paneli" },
+    { href: scopeHref(scope, "topics"), label: "Konu başarısı" },
+    { href: scopeHref(scope, "study"), label: "İşlenen konular" },
+    ...(admin ? [{ href: commonHref(scope, "/yks27/admin"), label: "Yönetim" }] : []),
   ];
   return <nav aria-label="YKS sayfaları" className="yks-navigation">
     {links.map(link => {
-      const examDetail = link.href === "/yks27/tyt" && /^\/yks27\/tyt\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pathname);
-      const nestedAdmin = link.href === "/yks27/admin" && pathname.startsWith("/yks27/admin/");
-      const current = pathname === link.href || nestedAdmin ? "page" : examDetail ? "location" : undefined;
+      const path = link.href.split("?")[0];
+      const examDetail = (path === "/yks27/ayt" || path === "/yks27/tyt") && pathname.startsWith(path + "/") && /^\/yks27\/(?:tyt|ayt)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pathname);
+      const nestedAdmin = path === "/yks27/admin" && pathname.startsWith("/yks27/admin/");
+      const current = pathname === path || nestedAdmin ? "page" : examDetail ? "location" : undefined;
       return <Link key={link.href} href={link.href} aria-current={current} onClick={onNavigate}>{link.label}</Link>;
     })}
   </nav>;

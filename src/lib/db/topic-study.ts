@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { YksScope } from "../yks-scope";
+import { scopeSql } from "./exam-scope";
 import { isUuid } from "../topic-stats";
 import {
   isStudyDate, istanbulToday, parseStudyAnalysis, parseStudyCatalog, parseStudyClearResult,
@@ -12,19 +14,20 @@ const findStudyGroup = `
   WHERE g.id = ?
 `;
 
-export function readStudyCatalog(db: DatabaseSync) {
+export function readStudyCatalog(db: DatabaseSync, scope: YksScope = "tyt") {
+  const { exams, subjectIds } = scopeSql(scope);
   return readTransaction(db, () => parseStudyCatalog({
     subjects: db.prepare(`
       SELECT id, name, parent_id, display_order FROM subjects
-      WHERE exam_type = 'TYT' ORDER BY display_order, id
+      WHERE id IN (${subjectIds}) ORDER BY display_order, id
     `).all(),
     groups: db.prepare(`
       SELECT g.id, g.subject_id, g.name, g.display_order, study.completed_on
       FROM topic_groups g JOIN subjects s ON s.id = g.subject_id
       LEFT JOIN topic_group_study study ON study.group_id = g.id
-      WHERE s.exam_type = 'TYT' ORDER BY s.display_order, g.display_order, g.id
+      WHERE s.id IN (${subjectIds}) ORDER BY s.display_order, g.display_order, g.id
     `).all(),
-    exams: db.prepare("SELECT id, name, exam_date FROM exams WHERE exam_type = 'TYT' ORDER BY exam_date, id").all(),
+    exams: db.prepare(exams + " ORDER BY exam_date, id").all(),
   }));
 }
 
@@ -38,16 +41,18 @@ type MissingStudyExam = {
   postStudy: null;
 };
 
-export function readStudyAnalysis(db: DatabaseSync, examId: string, includeQuestions: boolean | null): StudyAnalysis;
-export function readStudyAnalysis(db: DatabaseSync, examId: null, includeQuestions: boolean | null): MissingStudyExam;
-export function readStudyAnalysis(db: DatabaseSync, examId: string | null, includeQuestions: boolean | null): StudyAnalysis | MissingStudyExam;
-export function readStudyAnalysis(db: DatabaseSync, examId: string | null, includeQuestions: boolean | null): StudyAnalysis | MissingStudyExam {
+export function readStudyAnalysis(db: DatabaseSync, examId: string, includeQuestions: boolean | null, scope?: YksScope): StudyAnalysis;
+export function readStudyAnalysis(db: DatabaseSync, examId: null, includeQuestions: boolean | null, scope?: YksScope): MissingStudyExam;
+export function readStudyAnalysis(db: DatabaseSync, examId: string | null, includeQuestions: boolean | null, scope?: YksScope): StudyAnalysis | MissingStudyExam;
+export function readStudyAnalysis(db: DatabaseSync, examId: string | null, includeQuestions: boolean | null, scope: YksScope = "tyt"): StudyAnalysis | MissingStudyExam {
+  const { exams, subjectIds } = scopeSql(scope);
   if (examId !== null && !isUuid(examId)) throw new Error("Deneme analizi isteği doğrulanamadı.");
   const id = examId?.toLowerCase() ?? null;
   const detailed = includeQuestions === true;
   const row = db.prepare(`
     WITH exam AS (
-      SELECT id, exam_date, total_questions FROM exams WHERE id = ? AND exam_type = 'TYT'
+      SELECT e.id, e.exam_date, ${scope === "tyt" ? "e.total_questions" : "80"} AS total_questions
+      FROM exams e JOIN (${exams}) eligible ON eligible.id = e.id WHERE e.id = ?
     ), classified AS (
       SELECT q.id, q.subject_id, q.question_number, q.correct_answer, q.selected_answer,
         g.id AS group_id, g.name AS group_name, study.completed_on,
@@ -59,7 +64,7 @@ export function readStudyAnalysis(db: DatabaseSync, examId: string | null, inclu
           WHEN e.exam_date < study.completed_on THEN 'pre_study'
           ELSE 'post_study'
         END AS bucket
-      FROM exam e JOIN exam_questions q ON q.exam_id = e.id
+      FROM exam e JOIN exam_questions q ON q.exam_id = e.id AND q.subject_id IN (${subjectIds})
       JOIN topics t ON t.id = q.topic_id
       LEFT JOIN topic_groups g ON g.id = t.group_id
       LEFT JOIN topic_group_study study ON study.group_id = g.id
@@ -67,10 +72,11 @@ export function readStudyAnalysis(db: DatabaseSync, examId: string | null, inclu
       VALUES ('tyt_geometry', 31, 40), ('tyt_geography', 6, 10), ('tyt_philosophy', 11, 15),
         ('tyt_religion', 16, 20), ('tyt_chemistry', 8, 14), ('tyt_biology', 15, 20)
     ), availability AS (
-      SELECT EXISTS(SELECT 1 FROM topic_group_study) AS has_study_records,
+      SELECT EXISTS(SELECT 1 FROM topic_group_study study JOIN topic_groups g ON g.id = study.group_id
+                    WHERE g.subject_id IN (${subjectIds})) AS has_study_records,
         EXISTS (
           SELECT 1 FROM exam e WHERE (SELECT count(*) FROM classified) = e.total_questions
-          AND NOT EXISTS (
+          AND ${scope === "tyt" ? `NOT EXISTS (
             SELECT 1 FROM subjects s
             LEFT JOIN question_intervals i ON i.subject_id = s.id
             LEFT JOIN classified q ON q.subject_id = s.id
@@ -79,7 +85,12 @@ export function readStudyAnalysis(db: DatabaseSync, examId: string | null, inclu
             HAVING count(q.id) <> s.expected_questions
               OR min(q.question_number) <> coalesce(i.first_number, 1)
               OR max(q.question_number) <> coalesce(i.last_number, s.expected_questions)
-          )
+          )` : `NOT EXISTS (
+            SELECT r.subject_id FROM exam_subject_results r
+            LEFT JOIN classified q ON q.subject_id = r.subject_id
+            WHERE r.exam_id = e.id AND r.result_scope = 'direct' AND r.subject_id IN (${subjectIds})
+            GROUP BY r.subject_id, r.question_count HAVING count(q.id) <> r.question_count
+          )`}
         ) AS usable
     ), totals AS (
       SELECT count(*) FILTER (WHERE bucket = 'cancelled') AS cancelled,

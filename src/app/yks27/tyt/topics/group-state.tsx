@@ -3,7 +3,7 @@
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { topicGroupIds, topicQuery, type TopicQueryParams } from "@/lib/topic-stats";
+import { topicGroupIds, topicsHref, type TopicQueryParams } from "@/lib/topic-stats";
 import { useTopicNavigation } from "./topic-navigation";
 
 const GroupState = createContext<{
@@ -37,6 +37,6 @@ export function TopicLink({ params, id, ...props }: { params: TopicQueryParams }
   const state = useGroupState();
   const group = state?.group ?? params.group;
   const hash = params.topic ? "#konu-detayi" : "";
-  const href = `/yks27/tyt/topics${topicQuery({ ...params, group })}${hash}`;
+  const href = `${topicsHref({ ...params, group })}${hash}`;
   return <Link {...props} id={id} href={href} scroll={!state} onNavigate={() => state?.prepareNavigation(href, id)} />;
 }

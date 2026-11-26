@@ -4,9 +4,10 @@ import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { NativeSelect, NativeSelectOption, NativeSelectOptGroup } from "@/components/ui/native-select";
 import { Table, TableCaption } from "@/components/ui/table";
-import { dateLabel, number } from "../data";
+import { dateLabel, number, tytBreakdown, type ExamBreakdown } from "../data";
+import { scopeHref, type YksScope } from "@/lib/yks-scope";
 import { clipNote } from "../chart-model";
-import { answerDistribution, distributionScopeGroups, type DistributionExam, type DistributionRow, type DistributionScope } from "../coach-model";
+import { answerDistribution, type DistributionExam, type DistributionRow } from "../coach-model";
 
 const percentLabel = (attempt: number) => `%${number(attempt * 100, 0)}`;
 
@@ -16,10 +17,10 @@ function rowLabel(row: DistributionRow, attempt: string, source: DistributionExa
 }
 
 /** Correct / wrong / blank stacked bars per exam for one scope. Bars are links to the exam; a table repeats the numbers. */
-export function AnswerDistribution({ exams }: { exams: readonly DistributionExam[] }) {
-  const [scope, setScope] = useState<DistributionScope>("overall");
+export function AnswerDistribution({ exams, examScope = "tyt", breakdown = tytBreakdown }: { exams: readonly DistributionExam[]; examScope?: YksScope; breakdown?: ExamBreakdown }) {
+  const [scope, setScope] = useState("overall");
   const selectId = useId();
-  const rows = useMemo(() => answerDistribution(exams, scope), [exams, scope]);
+  const rows = useMemo(() => answerDistribution(exams, scope, breakdown), [exams, scope, breakdown]);
   // Exclusion and note flags come from the exam list, so the row model stays the same for every scope.
   const sources = useMemo(() => new Map(exams.map(exam => [exam.id, exam])), [exams]);
   const title = "Doğru, yanlış ve boş dağılımı";
@@ -32,9 +33,9 @@ export function AnswerDistribution({ exams }: { exams: readonly DistributionExam
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor={selectId} className="text-sm text-muted">Ders</label>
-          <NativeSelect id={selectId} size="sm" value={scope} onChange={event => setScope(event.target.value as DistributionScope)}>
+          <NativeSelect id={selectId} size="sm" value={scope} onChange={event => setScope(event.target.value)}>
             <NativeSelectOption value="overall">Genel</NativeSelectOption>
-            {distributionScopeGroups.map(group => <NativeSelectOptGroup key={group.label} label={group.label}>
+            {[{ label: "Dersler", options: breakdown.subjects.map(subject => ({ value: subject.key, label: subject.label })) }, { label: "Alt dersler", options: breakdown.parts.map(part => ({ value: part.id, label: part.label })) }].map(group => <NativeSelectOptGroup key={group.label} label={group.label}>
               {group.options.map(option => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}
             </NativeSelectOptGroup>)}
           </NativeSelect>
@@ -56,7 +57,7 @@ export function AnswerDistribution({ exams }: { exams: readonly DistributionExam
                 <span aria-hidden="true" className="yks-dist-bar yks-dist-empty" />
                 <span className="sr-only">Veri yok</span>
               </> : <Link
-                href={`/yks27/tyt/${row.examId}`}
+                href={scopeHref(examScope, row.examId)}
                 prefetch={false}
                 aria-label={rowLabel(row, attempt ?? "", source)}
                 title={rowLabel(row, attempt ?? "", source)}
@@ -81,7 +82,7 @@ export function AnswerDistribution({ exams }: { exams: readonly DistributionExam
           <TableCaption className="sr-only">{title}</TableCaption>
           <thead><tr><th scope="col" className="p-2">Deneme</th><th scope="col" className="p-2 text-right">Doğru</th><th scope="col" className="p-2 text-right">Yanlış</th><th scope="col" className="p-2 text-right">Boş</th><th scope="col" className="p-2 text-right">Cevaplama</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.examId} className="border-t border-border">
-            <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${row.examId}`} prefetch={false} className="yks-action-link block break-words hover:underline">{row.name}</Link><span className="text-subtle">{dateLabel(row.date)}</span>
+            <th scope="row" className="min-w-32 p-2 font-normal"><Link href={scopeHref(examScope, row.examId)} prefetch={false} className="yks-action-link block break-words hover:underline">{row.name}</Link><span className="text-subtle">{dateLabel(row.date)}</span>
               {sources.get(row.examId)?.excluded ? <span className="block text-subtle">Trendden hariç</span> : null}
               {sources.get(row.examId)?.note ? <span className="block break-words text-subtle">Not: {clipNote(sources.get(row.examId)?.note ?? "")}</span> : null}
             </th>

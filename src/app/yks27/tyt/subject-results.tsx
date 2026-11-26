@@ -1,7 +1,8 @@
 import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from "@/components/ui/table";
-import { number, subjects, type calculateExam } from "./data";
+import { number, tytBreakdown, type ExamBreakdown, type calculateExam } from "./data";
 
-export function SubjectResults({ exam }: { exam: ReturnType<typeof calculateExam> }) {
+export function SubjectResults({ exam, breakdown = tytBreakdown }: { exam: ReturnType<typeof calculateExam>; breakdown?: ExamBreakdown }) {
+  const { subjects, questions } = breakdown;
   return <>
     <dl className="divide-y divide-border md:hidden">{subjects.map((subject, i) => {
       const result = exam.subjects[i];
@@ -17,7 +18,7 @@ export function SubjectResults({ exam }: { exam: ReturnType<typeof calculateExam
         const result = exam.subjects[i];
         return <TableRow key={subject.key}><TableHead scope="row">{subject.label}</TableHead><TableCell>{subject.questions}</TableCell><TableCell>{number(result.correct, 0)}</TableCell><TableCell>{number(result.incorrect, 0)}</TableCell><TableCell>{number(result.empty, 0)}</TableCell><TableCell className="font-semibold text-accent">{number(result.net)}</TableCell><TableCell className="text-muted">{number(result.average)}</TableCell></TableRow>;
       })}</TableBody>
-      <TableFooter><TableRow><TableHead scope="row">Toplam</TableHead><TableCell>120</TableCell><TableCell>{number(exam.correct, 0)}</TableCell><TableCell>{number(exam.incorrect, 0)}</TableCell><TableCell>{number(exam.empty, 0)}</TableCell><TableCell className="text-accent">{number(exam.net)}</TableCell><TableCell>{number(exam.average)}</TableCell></TableRow></TableFooter>
+      <TableFooter><TableRow><TableHead scope="row">Toplam</TableHead><TableCell>{questions}</TableCell><TableCell>{number(exam.correct, 0)}</TableCell><TableCell>{number(exam.incorrect, 0)}</TableCell><TableCell>{number(exam.empty, 0)}</TableCell><TableCell className="text-accent">{number(exam.net)}</TableCell><TableCell>{number(exam.average)}</TableCell></TableRow></TableFooter>
     </Table>
   </>;
 }

@@ -1,7 +1,8 @@
 import "server-only";
 import { getDatabase } from "./db/connection";
 import { readTargetNet } from "./db/coach";
-import { listTytExams, readTytExamDetail } from "./db/exams";
+import type { AytScope } from "./yks-scope";
+import { listAytExams, readExamDetail, listTytExams, readTytExamDetail } from "./db/exams";
 import { requireSession } from "./session";
 import { isExamId } from "./exam-detail";
 
@@ -20,4 +21,21 @@ export async function getExams() {
 export async function getTargetNet() {
   await requireSession();
   return readTargetNet(getDatabase());
+}
+
+export async function getAytExams(scope: AytScope) {
+  await requireSession();
+  return listAytExams(getDatabase(), scope);
+}
+
+export async function getAytExamDetail(examId: string, scope: AytScope) {
+  await requireSession();
+  return readExamDetail(getDatabase(), examId, scope);
+}
+
+export async function getExamRecords() {
+  await requireSession();
+  return getDatabase().prepare("SELECT id, name, exam_date AS date, exam_type FROM exams ORDER BY exam_date DESC, id DESC").all() as {
+    id: string; name: string; date: string; exam_type: "TYT" | "AYT";
+  }[];
 }

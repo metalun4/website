@@ -24,10 +24,10 @@ function groupIds(form: FormData, name: string): string[] | null {
   return [...new Set((values as string[]).map(value => value.toLowerCase()))];
 }
 
-function save(ids: string[], completedOn: string, overwrite: boolean, sessionId: string, subjectId?: string): StudyActionState {
+function save(ids: string[], completedOn: string, overwrite: boolean, sessionId: string, examType: "TYT" | "AYT", subjectId?: string): StudyActionState {
   let result;
   try {
-    result = setStudyGroups(getDatabase(), sessionId, { groupIds: ids, completedOn, overwrite, subjectId, examType: "TYT" });
+    result = setStudyGroups(getDatabase(), sessionId, { groupIds: ids, completedOn, overwrite, subjectId, examType });
   } catch (error) {
     if (error instanceof Error && (error.message === "GROUP_NOT_FOUND" || error.message === "SUBJECT_MISMATCH")) {
       return { error: subjectId === undefined ? groupMissing : subjectGroupsMissing };
@@ -44,7 +44,7 @@ export async function saveStudyGroup(_previous: StudyActionState, form: FormData
   if (!ids || ids.length !== 1 || form.getAll("groupId").length !== 1) return { error: "Konu grubu doğrulanamadı. Sayfayı yenileyip tekrar seç." };
   const completedOn = completionDate(form);
   if (!completedOn) return { error: "Bitirdiğin tarihi gün, ay ve yıl olarak gir. Tarih, İstanbul’da bugünden sonra olamaz." };
-  return save(ids, completedOn, true, admin.sessionId);
+  return save(ids, completedOn, true, admin.sessionId, form.get("examType") === "AYT" ? "AYT" : "TYT");
 }
 
 export async function saveStudyGroups(_previous: StudyActionState, form: FormData): Promise<StudyActionState> {
@@ -55,7 +55,7 @@ export async function saveStudyGroups(_previous: StudyActionState, form: FormDat
   if (!completedOn) return { error: "Bitirdiğin tarihi gün, ay ve yıl olarak gir. Tarih, İstanbul’da bugünden sonra olamaz." };
   const subjectId = form.get("subjectId");
   if (typeof subjectId !== "string" || form.getAll("subjectId").length !== 1) return { error: subjectGroupsMissing };
-  return save(ids, completedOn, false, admin.sessionId, subjectId);
+  return save(ids, completedOn, false, admin.sessionId, form.get("examType") === "AYT" ? "AYT" : "TYT", subjectId);
 }
 
 export async function clearStudyGroup(_previous: StudyActionState, form: FormData): Promise<StudyActionState> {
@@ -64,7 +64,7 @@ export async function clearStudyGroup(_previous: StudyActionState, form: FormDat
   if (!ids || ids.length !== 1 || form.getAll("groupId").length !== 1) return { error: "Konu grubu doğrulanamadı. Sayfayı yenileyip tekrar seç." };
   let cleared;
   try {
-    cleared = clearGroupCompletion(getDatabase(), admin.sessionId, ids[0], "TYT").cleared;
+    cleared = clearGroupCompletion(getDatabase(), admin.sessionId, ids[0], form.get("examType") === "AYT" ? "AYT" : "TYT").cleared;
   } catch (error) {
     if (error instanceof Error && error.message === "GROUP_NOT_FOUND") return { error: groupMissing };
     return { error: saveError };

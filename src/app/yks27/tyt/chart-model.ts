@@ -11,7 +11,7 @@ export type Series = {
 };
 
 /** `muted` exams are left out of the trend averages and drawn faded. `note` is the coach note shown on hover and in the table. */
-export type ChartExam = { id: string; name: string; date: string; muted?: boolean; note?: string | null };
+export type ChartExam = { id: string; name: string; date: string; href?: string; muted?: boolean; note?: string | null };
 
 /** Shortens a coach note for a tooltip. Counts characters, not UTF-16 units, so Turkish text is never split. */
 export function clipNote(note: string, max = 120) {

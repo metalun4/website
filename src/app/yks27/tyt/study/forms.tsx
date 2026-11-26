@@ -22,7 +22,7 @@ function Result({ state }: { state: StudyActionState }) {
   return <p role="status" className="mt-3 text-sm leading-6">{state.success}{state.saved !== undefined && state.skipped !== undefined ? ` ${number(state.saved)} grup kaydedildi, ${number(state.skipped)} grup atlandı. Var olan tarihler toplu kayıtta korunur.` : ""}</p>;
 }
 
-function GroupEditor({ group, exams, today }: { group: StudyGroup; exams: StudyExam[]; today: string }) {
+function GroupEditor({ group, exams, today, examType }: { examType: "TYT" | "AYT"; group: StudyGroup; exams: StudyExam[]; today: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const date = draft ?? group.completedOn ?? "";
   const [state, action, pending] = useActionState(async (previous: StudyActionState, form: FormData) => {
@@ -36,6 +36,7 @@ function GroupEditor({ group, exams, today }: { group: StudyGroup; exams: StudyE
   return <details className="mt-2">
     <summary className="flex min-h-11 cursor-pointer items-center text-sm text-accent hover:underline">{group.completedOn ? "Tarihi değiştir veya işareti kaldır" : "Tek konu için tarih gir"}</summary>
     <form action={action} className="mt-2">
+      <input type="hidden" name="examType" value={examType} />
       <input type="hidden" name="groupId" value={group.id} />
       <fieldset disabled={pending} className="grid min-w-0 gap-3">
         <legend className="sr-only">{group.name} işlenme kaydı</legend>
@@ -52,7 +53,7 @@ function GroupEditor({ group, exams, today }: { group: StudyGroup; exams: StudyE
   </details>;
 }
 
-export function StudySubjectForms({ subject, groups, exams, today }: { subject: StudySubject; groups: StudyGroup[]; exams: StudyExam[]; today: string }) {
+export function StudySubjectForms({ subject, groups, exams, today, examType }: { examType: "TYT" | "AYT"; subject: StudySubject; groups: StudyGroup[]; exams: StudyExam[]; today: string }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const { unmarked, groupIds: currentSelection } = studyBatchSelection(groups, selected);
@@ -71,6 +72,7 @@ export function StudySubjectForms({ subject, groups, exams, today }: { subject: 
       // which resets checked fields to their initial defaultChecked values.
       event.preventDefault();
       const form = createStudyBatchFormData(subject.id, currentSelection, date);
+      form.set("examType", examType);
       startTransition(() => action(form));
     }} className="border-b border-border bg-surface-muted p-4 sm:p-6">
       <input type="hidden" name="subjectId" value={subject.id} />
@@ -99,7 +101,7 @@ export function StudySubjectForms({ subject, groups, exams, today }: { subject: 
           <div className="min-w-0 flex-1">
             <h3 className="break-words font-medium">{group.name}</h3>
             <p className="mt-1 text-sm text-muted">{group.completedOn ? <>İşlendi · <time dateTime={group.completedOn}>{formatStudyDate(group.completedOn)}</time></> : "İşlenme bilgisi eksik"}</p>
-            <GroupEditor group={group} exams={exams} today={today} />
+            <GroupEditor examType={examType} group={group} exams={exams} today={today} />
           </div>
         </div>
       </li>)}

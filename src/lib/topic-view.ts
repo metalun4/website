@@ -1,5 +1,5 @@
 import { normalizeTopic } from "./exam-import/normalize";
-import { SUBJECTS } from "./exam-import/types";
+import { AYT_SUBJECTS, SUBJECTS } from "./exam-import/types";
 import {
   combineTopics, compareTopics, lostNetOf, metricsOf, readPerformance,
   type CountedTopic, type PerformanceReading, type TopicMetrics, type TopicSort,
@@ -30,7 +30,7 @@ export type VisibleSubject = AnalysisSubject & {
 };
 export type VisibleSection = { id: string; name: string; displayOrder: number; subjects: VisibleSubject[] };
 
-const directSubjectIds = new Set<string>(SUBJECTS.filter(subject => subject.count > 0).map(subject => subject.id));
+const directSubjectIds = new Set<string>([...SUBJECTS, ...AYT_SUBJECTS].filter(subject => subject.count !== 0).map(subject => subject.id));
 export const topicSubjectAllowed = (value: string) => directSubjectIds.has(value);
 
 function integer(value: unknown, label: string) {

@@ -6,17 +6,18 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { SUBJECTS } from "@/lib/exam-import/types";
-import { topicQuery, topicSort, type TopicQueryParams, type TopicRange, type TopicSort } from "@/lib/topic-stats";
+import { scopeSubjects } from "@/lib/yks-scope";
+import { topicQuery, topicsHref, topicSort, type TopicQueryParams, type TopicRange, type TopicSort } from "@/lib/topic-stats";
 import { useGroupState } from "./group-state";
 
 type FilterValues = { subject: string; q: string; sort: TopicSort };
 type AppliedFilters = TopicQueryParams & FilterValues & { range: TopicRange };
 const defaults: FilterValues = { subject: "", q: "", sort: "performance" };
-const subjects = SUBJECTS.filter(subject => subject.count > 0);
+
 
 export function TopicFilters({ applied, children }: { applied: AppliedFilters; children: ReactNode }) {
   const router = useRouter();
+  const subjects = scopeSubjects(applied.scope ?? "tyt").filter(s => s.count !== 0);
   const group = useGroupState()?.group ?? applied.group;
   const [expanded, setExpanded] = useState(false);
   const appliedFields = { subject: applied.subject, q: applied.q, sort: applied.sort };
@@ -31,7 +32,7 @@ export function TopicFilters({ applied, children }: { applied: AppliedFilters; c
   const activeCount = Number(Boolean(applied.subject)) + Number(applied.sort !== defaults.sort);
   const dirty = draft.q !== applied.q || draft.subject !== applied.subject || draft.sort !== applied.sort;
   const hasAppliedFilters = activeCount > 0 || Boolean(applied.q) || applied.range !== "all";
-  const resetHref = `/yks27/tyt/topics${topicQuery({ view: applied.view })}`;
+  const resetHref = topicsHref({ view: applied.view, scope: applied.scope });
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,11 +45,12 @@ export function TopicFilters({ applied, children }: { applied: AppliedFilters; c
       delete next.questions;
     }
     setDraft({ ...draft, q });
-    router.push(`/yks27/tyt/topics${topicQuery(next)}`, { scroll: false });
+    router.push(topicsHref(next), { scroll: false });
   }
 
   return <section aria-label="Konu analizi filtreleri" className="yks-topic-filters mb-3 sm:mb-6">
-    <form action="/yks27/tyt/topics" onSubmit={apply} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 sm:gap-2 md:grid-cols-[minmax(140px,1fr)_176px_150px_auto]">
+    <form action={topicsHref({ scope: applied.scope }).split("?")[0]} onSubmit={apply} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 sm:gap-2 md:grid-cols-[minmax(140px,1fr)_176px_150px_auto]">
+      {applied.scope && applied.scope !== "tyt" && <input type="hidden" name="track" value={applied.scope} />}
       {applied.range !== "all" ? <input type="hidden" name="range" value={applied.range} /> : null}
       {applied.view ? <input type="hidden" name="view" value={applied.view} /> : null}
       <label htmlFor="topic-search" className="sr-only">Grup veya konu ara</label>

@@ -1,13 +1,13 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { WorkspaceEmpty } from "../workspace-ui";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { getExams } from "@/lib/exams";
-import { queryValue, type Query } from "@/lib/yks-navigation";
+import type { Query } from "@/lib/yks-navigation";
+import { ExamListFilters, examListFilters } from "../exam-list-filters";
+import { ScopeSwitch } from "../scope-switch";
 import { SubjectResults } from "./subject-results";
 import { calculateExam, dateLabel, number } from "./data";
 
@@ -20,13 +20,8 @@ export const dynamic = "force-dynamic";
 
 export default async function Tyt({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
-  const q = queryValue(query.q).trim().slice(0, 100);
-  const date = (value: Query[string]) => /^\d{4}-\d{2}-\d{2}$/.test(queryValue(value)) ? queryValue(value) : "";
-  const from = date(query.from), to = date(query.to);
-  const search = new URLSearchParams();
-  if (q) search.set("q", q);
-  if (from) search.set("from", from);
-  if (to) search.set("to", to);
+  const filters = examListFilters(query);
+  const { q, from, to, search } = filters;
   const current = await requireSession("/yks27/tyt" + (search.size ? `?${search}` : ""));
   const all = (await getExams()).toReversed().map(exam => ({ ...calculateExam(exam), id: exam.id }));
   const exams = all.filter(exam => (!q || exam.name.toLocaleLowerCase("tr-TR").includes(q.toLocaleLowerCase("tr-TR"))) && (!from || exam.date >= from) && (!to || exam.date <= to));
@@ -36,15 +31,8 @@ export default async function Tyt({ searchParams }: { searchParams: Promise<Quer
       <div><h1 id="yks-content" tabIndex={-1} className="text-3xl font-semibold tracking-tight">TYT denemeleri</h1><p className="mt-2 text-muted">{all.length} deneme · En yeniden eskiye</p></div>
       <div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/yks27/tyt/topics" className="">Konu başarısı</Link></Button><Button asChild variant="default"><Link href="/yks27/tyt/dashboard" className=" ">Gelişim paneli</Link></Button></div>
     </header>
-    {all.length > 0 && <form action="/yks27/tyt" className="mb-6">
-      <FieldGroup className="yks-exam-filters"><Field><FieldLabel htmlFor="exam-search">Deneme ara</FieldLabel><Input id="exam-search" type="search" name="q" autoComplete="off" defaultValue={q} maxLength={100} placeholder="Örn. ÖZDEBİR…" /></Field>
-      <Button variant="outline" className="self-end">Filtrele</Button></FieldGroup>
-      <details open={Boolean(from || to)} className="yks-date-disclosure col-span-full"><summary>Tarih aralığı{from || to ? " · Filtre etkin" : " (isteğe bağlı)"}</summary><FieldGroup className="yks-date-filters">
-        <Field><FieldLabel htmlFor="exam-from">Başlangıç tarihi</FieldLabel><Input id="exam-from" type="date" name="from" defaultValue={from} max={to || undefined} /></Field>
-        <Field><FieldLabel htmlFor="exam-to">Bitiş tarihi</FieldLabel><Input id="exam-to" type="date" name="to" defaultValue={to} min={from || undefined} /></Field>
-      </FieldGroup></details>
-      {filtered && <Link href="/yks27/tyt" className="col-span-full inline-flex items-center text-accent hover:underline">Filtreleri temizle</Link>}
-    </form>}
+    <ScopeSwitch scope="tyt" section="" query={query} />
+    {all.length > 0 && <ExamListFilters scope="tyt" filters={filters} />}
     {!all.length ? <WorkspaceEmpty title="Henüz deneme kaydı yok" href={current.role === "admin" ? "/yks27/admin" : undefined} action="İlk denemeyi ekle">{current.role === "admin" ? "İlk deneme raporunu PDF olarak ekleyebilirsin." : "Yönetici bir deneme eklediğinde sonuçlar burada görünecek."}</WorkspaceEmpty> : <>
       {filtered && <p role="status" className="mb-4 text-muted">{exams.length} / {all.length} deneme gösteriliyor</p>}
       {!exams.length ? <WorkspaceEmpty title="Bu filtrelere uygun deneme yok" href="/yks27/tyt" action="Tüm denemeleri göster">Deneme adını veya tarih aralığını değiştir.</WorkspaceEmpty> : null}

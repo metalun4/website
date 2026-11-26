@@ -7,17 +7,18 @@ import { useSearchParams } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { filterQuestions, questionStatus, statusLabels, type QuestionGroup, type QuestionFilter } from "@/lib/exam-detail";
 import { safePdfUrl } from "@/lib/pdf-url";
+import { scopeHref, type YksScope } from "@/lib/yks-scope";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 
-function QuestionRow({ subject, question }: { subject: string; question: QuestionGroup["questions"][number] }) {
+function QuestionRow({ subject, question, scope }: { subject: string; question: QuestionGroup["questions"][number]; scope: YksScope }) {
   const status = questionStatus(question);
   const url = safePdfUrl(question.solution_url);
   return <TableRow id={`soru-${question.subject_id}-${question.question_number}`} data-question={`${question.subject_id}-${question.question_number}`}>
     <TableHead scope="row" data-cell="number" className="font-medium tabular-nums"><span className="md:hidden">Soru </span>{question.question_number}</TableHead>
     <TableCell data-cell="subject">{subject}</TableCell>
-    <TableCell data-cell="topic" className="max-w-sm break-words"><Link href={`/yks27/tyt/topics?subject=${encodeURIComponent(question.subject_id)}&q=${encodeURIComponent(question.topic.name)}`} className="hover:text-accent hover:underline">{question.topic.name}</Link>{question.topic.needs_review ? <span className="mt-1 block text-xs text-muted">Konu adı inceleme bekliyor</span> : null}</TableCell>
+    <TableCell data-cell="topic" className="max-w-sm break-words"><Link href={scopeHref(scope, "topics", new URLSearchParams({ subject: question.subject_id, q: question.topic.name }))} className="hover:text-accent hover:underline">{question.topic.name}</Link>{question.topic.needs_review ? <span className="mt-1 block text-xs text-muted">Konu adı inceleme bekliyor</span> : null}</TableCell>
     <TableCell data-cell="correct" className="text-sm"><span className="text-muted md:hidden">Doğru cevap: </span>{question.correct_answer}</TableCell>
     <TableCell data-cell="selected" className="gap-x-[0.25em] text-sm"><span className="text-muted md:hidden">Cevabın: </span>{question.selected_answer ?? "—"}</TableCell>
     <TableCell data-cell="status" className={`font-medium ${status === "correct" ? "text-correct" : status === "incorrect" ? "text-incorrect" : ""}`}>{status === "cancelled" ? "İptal · Doğru sayıldı" : statusLabels[status]}</TableCell>
@@ -25,7 +26,7 @@ function QuestionRow({ subject, question }: { subject: string; question: Questio
   </TableRow>;
 }
 
-export function QuestionAnalysis({ groups }: { groups: QuestionGroup[] }) {
+export function QuestionAnalysis({ groups, scope = "tyt" }: { groups: QuestionGroup[]; scope?: YksScope }) {
   const search = useSearchParams();
   const rawFilter = search?.get("result") ?? "all";
   const filter: QuestionFilter = Object.hasOwn(statusLabels, rawFilter) ? rawFilter as QuestionFilter : "all";
@@ -61,7 +62,7 @@ export function QuestionAnalysis({ groups }: { groups: QuestionGroup[] }) {
         <TableCaption className="sr-only">{group.subject.name} soru ve konu analizi</TableCaption>
         <colgroup>{[6, 18, 30, 7, 7, 16, 16].map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
         <TableHeader><TableRow>{["No", "Ders", "Konu", "DC", "ÖC", "Sonuç", "Çözüm"].map(label => <TableHead key={label} scope="col">{label}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{group.filtered.map(question => <QuestionRow key={question.id} subject={group.subject.name} question={question} />)}</TableBody>
+        <TableBody>{group.filtered.map(question => <QuestionRow key={question.id} subject={group.subject.name} question={question} scope={scope} />)}</TableBody>
       </Table>}
     </details>)}</div>
   </section>;

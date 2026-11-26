@@ -10,8 +10,9 @@ import { importPdf, type ImportState } from "./import-actions";
 import { AYT_SUBJECTS, AYT_TRACK_SECTIONS, SUBJECTS } from "@/lib/exam-import/types";
 import { commonHref, scopeSubjects, scopeLabels, trackKey, type AytScope } from "@/lib/yks-scope";
 import { SegmentedControl } from "../tyt/segmented-control";
-const allSubjects = [...SUBJECTS, ...AYT_SUBJECTS];
 import { dateLabel, number } from "../tyt/data";
+
+const allSubjects = [...SUBJECTS, ...AYT_SUBJECTS];
 
 const scopeNames = { general: "Genel", institution: "Kurum", branch: "Şube", class: "Sınıf" };
 const numericColumns = ["Soru", "D", "Y", "B", "Net", "Ort."];
@@ -82,7 +83,7 @@ function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: bool
       </> : <><p>Puan: {number(preview.exam.score)} · Net: {number(preview.exam.total_net)} · Rapor ortalaması: {number(preview.exam.average_net)}</p>
       <p>{preview.exam.total_correct} doğru · {preview.exam.total_wrong} yanlış · {preview.exam.total_blank} boş</p></>}
       <p>{preview.questionCount} soru · {preview.subjects.length} ders sonucu · {preview.ayt_tracks?.reduce((n, row) => n + row.rankings.length, 0) ?? preview.rankings.length} sıralama · {preview.linkCount} çözüm bağlantısı</p>
-      <Table className="text-xs sm:text-sm">
+      {ayt && !trackRow ? <p>Bu puan türü için tam test sonucu yok.</p> : <Table className="text-xs sm:text-sm">
         <TableCaption className="sr-only">Raporun ders sonuçları</TableCaption>
         <TableHeader>
           <TableRow>
@@ -107,7 +108,7 @@ function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: bool
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </Table>}
       <ul>{rankings.map(r => <li key={r.scope}>{scopeNames[r.scope]}: {number(r.rank, 0)} / {number(r.participant_count, 0)}</li>)}</ul>
       {preview.warnings.map(w => <p key={w} className="text-muted">{w}</p>)}
       <ReviewLabels labels={preview.reviewTopics} />

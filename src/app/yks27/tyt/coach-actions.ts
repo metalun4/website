@@ -12,7 +12,6 @@ const formError = "Form doğrulanamadı. Sayfayı yenileyip tekrar dene.";
 const examMissing = "Deneme bulunamadı. Sayfayı yenileyip tekrar dene.";
 const saveError = "Kayıt kaydedilemedi. Tekrar dene.";
 const noteTooLong = "Not en fazla 2000 karakter olabilir.";
-const targetRange = "Hedef net 0 ile 120 arasında olmalı.";
 const targetPattern = /^\d{1,3}(?:\.\d{1,2})?$/;
 const maxNoteLength = 2000;
 
@@ -34,7 +33,7 @@ function errorText(error: unknown) {
   return saveError;
 }
 
-export async function saveExamNote(_previous: CoachActionState, form: FormData): Promise<CoachActionState> {
+async function storeExamNote(form: FormData, examType: "TYT" | "AYT"): Promise<CoachActionState> {
   const admin = await requireAdmin();
   const examId = single(form, "examId");
   if (!examId || !isUuid(examId)) return { error: examMissing };
@@ -46,16 +45,31 @@ export async function saveExamNote(_previous: CoachActionState, form: FormData):
   if (excludeValues.length > 1 || excludeValues.some(value => value !== "on")) return { error: formError };
   const exclude = excludeValues.length === 1;
   try {
-    saveExamAnnotation(getDatabase(), admin.sessionId, examId.toLowerCase(), { note, exclude });
+    saveExamAnnotation(getDatabase(), admin.sessionId, examId.toLowerCase(), { note, exclude }, examType);
   } catch (error) {
     return { error: errorText(error) };
   }
-  revalidatePath("/yks27/tyt", "layout");
+  const base = examType === "AYT" ? "/yks27/ayt" : "/yks27/tyt";
+  revalidatePath(`${base}/${examId.toLowerCase()}`);
+  revalidatePath(`${base}/dashboard`);
   return { success: note === null && !exclude ? "Deneme notu kaldırıldı." : "Deneme notu kaydedildi." };
 }
 
-export async function saveTarget(_previous: CoachActionState, form: FormData): Promise<CoachActionState> {
+export async function saveExamNote(_previous: CoachActionState, form: FormData) {
+  return storeExamNote(form, "TYT");
+}
+
+export async function saveAytExamNote(_previous: CoachActionState, form: FormData) {
+  return storeExamNote(form, "AYT");
+}
+
+async function storeTarget(form: FormData, ayt: boolean): Promise<CoachActionState> {
   const admin = await requireAdmin();
+  const trackValue = ayt ? single(form, "track") : null;
+  const track = trackValue === "say" ? "SAY" : trackValue === "ea" ? "EA" : undefined;
+  if (ayt && !track) return { error: formError };
+  const maximum = ayt ? 80 : 120;
+  const targetRange = `Hedef net 0 ile ${maximum} arasında olmalı.`;
   const raw = single(form, "targetNet");
   if (raw === null) return { error: formError };
   const text = raw.trim();
@@ -64,14 +78,22 @@ export async function saveTarget(_previous: CoachActionState, form: FormData): P
     const normalized = text.replace(",", ".");
     if (!targetPattern.test(normalized)) return { error: targetRange };
     const value = Number(normalized);
-    if (!Number.isFinite(value) || value < 0 || value > 120) return { error: targetRange };
+    if (!Number.isFinite(value) || value < 0 || value > maximum) return { error: targetRange };
     target = Math.round(value * 100) / 100;
   }
   try {
-    saveTargetNet(getDatabase(), admin.sessionId, target);
+    saveTargetNet(getDatabase(), admin.sessionId, target, track);
   } catch (error) {
     return { error: errorText(error) };
   }
-  revalidatePath("/yks27/tyt", "layout");
+  revalidatePath(ayt ? "/yks27/ayt/dashboard" : "/yks27/tyt/dashboard");
   return { success: target === null ? "Hedef kaldırıldı." : "Hedef kaydedildi." };
+}
+
+export async function saveTarget(_previous: CoachActionState, form: FormData) {
+  return storeTarget(form, false);
+}
+
+export async function saveAytTarget(_previous: CoachActionState, form: FormData) {
+  return storeTarget(form, true);
 }

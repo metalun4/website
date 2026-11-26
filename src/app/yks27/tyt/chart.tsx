@@ -48,7 +48,7 @@ const ChartTable = memo(function ChartTable({ title, exams, series, unit }: {
       <TableCaption className="sr-only">{title}</TableCaption>
       <thead><tr><th scope="col" className="p-2">Deneme</th>{series.map(item => <th scope="col" key={item.label} className="p-2 text-right">{item.label}</th>)}</tr></thead>
       <tbody>{exams.map((exam, index) => <tr key={exam.id} className="border-t border-border">
-        <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span>
+        <th scope="row" className="min-w-32 p-2 font-normal"><Link href={exam.href ?? `/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span>
           {exam.muted ? <span className="block text-subtle">Trendden hariç</span> : null}
           {exam.note ? <span className="block break-words text-subtle">Not: {clipNote(exam.note)}</span> : null}
         </th>
@@ -70,6 +70,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
 }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
+  const activeLink = useRef<HTMLAnchorElement>(null);
   const pointerInside = useRef(false);
   const touchAt = useRef(0);
   const [width, setWidth] = useState(560);
@@ -141,7 +142,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
     }
     if (event.key === "Enter" && active) {
       event.preventDefault();
-      plot.current?.querySelector<HTMLAnchorElement>(`a[href="/yks27/tyt/${CSS.escape(active.id)}"]`)?.click();
+      activeLink.current?.click();
       return;
     }
     const index = columns.findIndex(column => column.id === activeId);
@@ -191,7 +192,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
         </g> : null}
       </svg> : null}
       {active ? <div className="pointer-events-none absolute top-1.5 z-2 max-w-[94%] rounded-lg border border-subtle bg-surface p-3 text-xs text-foreground shadow-lg shadow-foreground/10" aria-hidden="true" style={{ left: `clamp(0px, calc(${(active.x / model.width) * 100}% - ${tooltipWidth / 2}px), calc(100% - ${tooltipWidth}px))`, width: tooltipWidth }}>
-        <Link href={`/yks27/tyt/${active.id}`} prefetch={false} tabIndex={-1} className="yks-action-link pointer-events-auto block break-words text-xs font-semibold hover:underline">{active.name}</Link>
+        <Link ref={activeLink} href={activeExam?.href ?? `/yks27/tyt/${active.id}`} prefetch={false} tabIndex={-1} className="yks-action-link pointer-events-auto block break-words text-xs font-semibold hover:underline">{active.name}</Link>
         <small className="mt-1 mb-2.5 block text-subtle">{active.dateText}</small>
         {series.map((item, index) => <div className="mt-2 flex justify-between gap-2.5" key={item.label}><span className="flex min-w-0 items-center gap-1.5 text-muted"><SeriesSwatch series={item} index={index} /><span className="break-words">{item.label}</span></span><b className="shrink-0 font-medium tabular-nums">{chartValue(item.values[activeIndex], unit)}</b></div>)}
         {activeExam?.muted ? <p className="mt-2 text-subtle">Trendden hariç</p> : null}

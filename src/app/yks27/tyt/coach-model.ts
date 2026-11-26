@@ -1,5 +1,5 @@
 // Pure coaching calculations for the sub-subject heatmap. No React and no server-only imports.
-import { answerTotals, subjectParts, subjects } from "./data";
+import { answerTotals, subjectParts, subjects, tytBreakdown, type ExamBreakdown, type ExamPartDefinition } from "./data";
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -69,7 +69,7 @@ export function heatmapLevel(ratio: number | null): 0 | 1 | 2 | 3 | 4 | null {
   return level as 0 | 1 | 2 | 3 | 4;
 }
 
-export type HeatmapPart = { id: string; net: number | null };
+export type HeatmapPart = { id: string; net: number | null; questions?: number };
 export type HeatmapExam = { id: string; parts: readonly HeatmapPart[] };
 export type HeatmapCell = { examId: string; net: number | null; ratio: number | null; level: 0 | 1 | 2 | 3 | 4 | null };
 export type HeatmapRow = { id: string; label: string; questions: number; cells: HeatmapCell[]; recent: number | null };
@@ -78,12 +78,14 @@ export type HeatmapRow = { id: string; label: string; questions: number; cells: 
  * One row per direct sub-subject. `cells` follow `exams`. `recent` is the last-3 average over `recentFrom`,
  * so the page can pass the full history and the average does not depend on the visible date window.
  */
-export function heatmapRows(exams: readonly HeatmapExam[], recentFrom: readonly HeatmapExam[] = exams): HeatmapRow[] {
-  return subjectParts.map(part => {
+export function heatmapRows(exams: readonly HeatmapExam[], recentFrom: readonly HeatmapExam[] = exams, parts: readonly ExamPartDefinition[] = subjectParts): HeatmapRow[] {
+  return parts.map(part => {
     const netOf = (exam: HeatmapExam) => exam.parts.find(p => p.id === part.id)?.net ?? null;
     const cells = exams.map(exam => {
-      const net = netOf(exam);
-      const ratio = finite(net) ? net / part.questions : null;
+      const input = exam.parts.find(item => item.id === part.id);
+      const net = input?.net ?? null;
+      const questions = input?.questions ?? part.questions;
+      const ratio = finite(net) && questions > 0 ? net / questions : null;
       return { examId: exam.id, net, ratio, level: heatmapLevel(ratio) };
     });
     return {
@@ -96,7 +98,7 @@ export function heatmapRows(exams: readonly HeatmapExam[], recentFrom: readonly 
   });
 }
 
-export type LostNetPart = { id: string; correct: number | null; incorrect: number | null };
+export type LostNetPart = { id: string; questions?: number; correct: number | null; incorrect: number | null };
 export type LostNetExam = { parts: readonly LostNetPart[] };
 export type LostNetRow = { id: string; label: string; questions: number; lost: number | null; fromBlank: number | null; fromWrong: number | null; exams: number };
 
@@ -108,25 +110,28 @@ const WRONG_LOSS = 1.25;
  * An exam counts for a part only when its correct and incorrect counts are valid. `include` filters exams first.
  * Rows are sorted by lost net, largest first; null rows go last and ties keep subjectParts order.
  */
-export function lostNet<T extends LostNetExam>(exams: readonly T[], include: (exam: T) => boolean = () => true): LostNetRow[] {
-  const rows = subjectParts.map((part): LostNetRow => {
+export function lostNet<T extends LostNetExam>(exams: readonly T[], include: (exam: T) => boolean = () => true, parts: readonly ExamPartDefinition[] = subjectParts): LostNetRow[] {
+  const rows = parts.map((part): LostNetRow => {
     let count = 0;
+    let questionTotal = 0;
     let blank = 0;
     let wrong = 0;
     for (const exam of exams) {
       if (!include(exam)) continue;
       const input = exam.parts.find(p => p.id === part.id);
       const incorrect = input?.incorrect ?? null;
-      const totals = answerTotals(input?.correct ?? null, incorrect, part.questions);
-      if (totals.empty === null || incorrect === null) continue;
+      const questions = input?.questions ?? part.questions;
+      const totals = answerTotals(input?.correct ?? null, incorrect, questions);
+      if (totals.empty === null || incorrect === null || questions === 0) continue;
       count += 1;
+      questionTotal += questions;
       blank += totals.empty;
       wrong += WRONG_LOSS * incorrect;
     }
     if (!count) return { id: part.id, label: part.label, questions: part.questions, lost: null, fromBlank: null, fromWrong: null, exams: 0 };
     const fromBlank = blank / count;
     const fromWrong = wrong / count;
-    return { id: part.id, label: part.label, questions: part.questions, lost: fromBlank + fromWrong, fromBlank, fromWrong, exams: count };
+    return { id: part.id, label: part.label, questions: questionTotal / count, lost: fromBlank + fromWrong, fromBlank, fromWrong, exams: count };
   });
   return rows.sort((left, right) => {
     if (left.lost === null || right.lost === null) return Number(left.lost === null) - Number(right.lost === null);
@@ -134,7 +139,7 @@ export function lostNet<T extends LostNetExam>(exams: readonly T[], include: (ex
   });
 }
 
-export type DistributionPart = { id: string; correct: number | null; incorrect: number | null; empty: number | null };
+export type DistributionPart = { id: string; questions?: number; correct: number | null; incorrect: number | null; empty: number | null };
 export type DistributionCounts = { correct: number | null; incorrect: number | null; empty: number | null };
 /** One exam as the distribution chart needs it: exam-level, per-section and per-part counts from `calculateExam`. */
 export type DistributionExam = DistributionCounts & {
@@ -176,26 +181,25 @@ export const distributionScopeGroups = [
   { label: "Alt dersler", options: subjectParts.map(part => ({ value: part.id, label: part.label })) },
 ] as const;
 
-const OVERALL_QUESTIONS = 120;
-
 /**
  * Correct / wrong / blank counts for one scope in every exam, in input order. A row is null in its counts
  * when any of correct, incorrect or empty is missing, so an exam with an invalid section stays a gap.
  */
-export function answerDistribution(exams: readonly DistributionExam[], scope: DistributionScope): DistributionRow[] {
-  const sectionIndex = subjects.findIndex(subject => subject.key === scope);
-  const part = subjectParts.find(item => item.id === scope);
-  const questions = scope === "overall" ? OVERALL_QUESTIONS : part?.questions ?? subjects[sectionIndex]?.questions ?? 0;
+export function answerDistribution(exams: readonly DistributionExam[], scope: string, breakdown: ExamBreakdown = tytBreakdown): DistributionRow[] {
+  const sectionIndex = breakdown.subjects.findIndex(subject => subject.key === scope);
+  const part = breakdown.parts.find(item => item.id === scope);
   return exams.map(exam => {
+    const partCounts = part && exam.parts.find(item => item.id === scope);
+    const questions = scope === "overall" ? breakdown.questions : partCounts?.questions ?? part?.questions ?? breakdown.subjects[sectionIndex]?.questions ?? 0;
     const counts: DistributionCounts | undefined = scope === "overall"
       ? exam
       : part
-        ? exam.parts.find(item => item.id === scope)
+        ? partCounts
         : exam.subjects[sectionIndex];
     const correct = counts?.correct ?? null;
     const wrong = counts?.incorrect ?? null;
     const blank = counts?.empty ?? null;
-    const valid = correct !== null && wrong !== null && blank !== null;
+    const valid = questions > 0 && correct !== null && wrong !== null && blank !== null;
     return {
       examId: exam.id,
       name: exam.name,

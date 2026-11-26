@@ -32,8 +32,8 @@ export function filterQuestions(questions: DetailQuestion[], filter: QuestionFil
 
 export type QuestionGroup = { subject: DetailSubject; questions: DetailQuestion[] };
 
-export function groupResults(results: DetailResult[]) {
-  return ["tyt_turkish", "tyt_social", "tyt_math", "tyt_science"].map(id => {
+export function groupResults(results: DetailResult[], sections = ["tyt_turkish", "tyt_social", "tyt_math", "tyt_science"]) {
+  return sections.map(id => {
     const rows = results.filter(row => row.subject_id === id || row.subject.parent_id === id)
       .sort((a, b) => Number(a.result_scope === "aggregate") - Number(b.result_scope === "aggregate") || a.subject.display_order - b.subject.display_order);
     return { id, name: rows.find(row => row.subject_id === id)?.subject.name ?? "Veri yok", rows };

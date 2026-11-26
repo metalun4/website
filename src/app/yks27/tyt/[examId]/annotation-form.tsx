@@ -3,19 +3,19 @@
 import { startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { saveExamNote, type CoachActionState } from "../coach-actions";
+import { saveAytExamNote, saveExamNote, type CoachActionState } from "../coach-actions";
 
 const maxLength = 2000;
 const connectionError: CoachActionState = { error: "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene. Girdiğin not korunuyor." };
 
 /** Admin-only note and trend exclusion for one exam. Controlled fields keep the draft when the action returns an error. */
-export function AnnotationForm({ examId, note, excluded }: { examId: string; note: string | null; excluded: boolean }) {
+export function AnnotationForm({ examId, note, excluded, ayt = false }: { examId: string; note: string | null; excluded: boolean; ayt?: boolean }) {
   const id = useId();
   const [draft, setDraft] = useState(note ?? "");
   const [exclude, setExclude] = useState(excluded);
   const [state, action, pending] = useActionState(async (previous: CoachActionState, form: FormData) => {
     try {
-      return await saveExamNote(previous, form);
+      return await (ayt ? saveAytExamNote : saveExamNote)(previous, form);
     } catch { return connectionError; }
   }, {});
   const remaining = maxLength - Array.from(draft).length;

@@ -1,3 +1,4 @@
+import { scopeHref, type YksScope } from "./yks-scope";
 // Learning statistics exclude cancelled questions. Official exam totals still
 // credit those cancellations; that credit is not recomputed here.
 export const MIN_VALID_QUESTIONS = 3;
@@ -153,10 +154,11 @@ export function topicGroupIds(value: string | string[] | undefined) {
   return [...new Set((Array.isArray(value) ? value : [value ?? ""]).flatMap(item => item.split(",")).filter(isUuid))];
 }
 
-export type TopicQueryParams = { range?: string; subject?: string; q?: string; sort?: string; topic?: string; group?: string; view?: string; questions?: "missed" };
+export type TopicQueryParams = { scope?: YksScope; range?: string; subject?: string; q?: string; sort?: string; topic?: string; group?: string; view?: string; questions?: "missed" };
 
 export function topicQuery(params: TopicQueryParams) {
   const search = new URLSearchParams();
+  if (params.scope && params.scope !== "tyt") search.set("track", params.scope);
   if (params.range && params.range !== "all") search.set("range", params.range);
   if (params.subject) search.set("subject", params.subject);
   if (params.q) search.set("q", params.q);
@@ -169,6 +171,10 @@ export function topicQuery(params: TopicQueryParams) {
   return query ? `?${query}` : "";
 }
 
-export function questionHref(examId: string, subjectId: string, questionNumber: number) {
-  return `/yks27/tyt/${examId}?subject=${encodeURIComponent(subjectId)}#soru-${subjectId}-${questionNumber}`;
+export function questionHref(examId: string, subjectId: string, questionNumber: number, scope: YksScope = "tyt") {
+  return `${scopeHref(scope, examId, new URLSearchParams({subject: subjectId}))}#soru-${subjectId}-${questionNumber}`;
+}
+
+export function topicsHref(params: TopicQueryParams) {
+  return `/yks27/${!params.scope || params.scope === "tyt" ? "tyt" : "ayt"}/topics${topicQuery(params)}`;
 }

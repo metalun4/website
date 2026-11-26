@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { subjectParts, type Exam } from "../../app/yks27/tyt/data";
 import { isExamId, type DetailQuestion, type ExamDetail } from "../exam-detail";
 import type { Ranking, SubjectResult } from "../exam-import/types";
+import { scopeSubjects, trackKey, type AytScope } from "../yks-scope";
+import { AYT_TRACK_SECTIONS } from "../exam-import/types";
 import { readTransaction } from "./connection";
 
 export type StoredExam = Exam & { id: string };
@@ -50,7 +52,46 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
   });
 }
 
-export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail | null {
+export function listAytExams(db: DatabaseSync, scope: AytScope): StoredExam[] {
+  const track = trackKey(scope);
+  const sections = AYT_TRACK_SECTIONS[track];
+  const partIds = scopeSubjects(scope).filter(subject => subject.count !== 0).map(subject => subject.id);
+  return readTransaction(db, () => {
+    const rows = db.prepare(`
+      SELECT e.id, e.name, e.exam_date AS date, tr.score, g.rank, g.participant_count AS participants,
+             a.note, coalesce(a.exclude_from_trend, 0) AS excluded
+      FROM ayt_exam_tracks tr JOIN exams e ON e.id = tr.exam_id
+      LEFT JOIN ayt_exam_rankings g ON g.exam_id = e.id AND g.track = tr.track AND g.scope = 'general'
+      LEFT JOIN exam_annotations a ON a.exam_id = e.id
+      WHERE tr.track = ? ORDER BY e.exam_date, e.id
+    `).all(track) as { id: string; name: string; date: string; score: number | null; rank: number | null;
+      participants: number | null; note: string | null; excluded: number }[];
+    const results = db.prepare(`
+      SELECT r.exam_id, r.subject_id AS id, r.result_scope, r.correct_count AS correct,
+             r.wrong_count AS incorrect, r.average_net AS average, r.question_count AS questions
+      FROM exam_subject_results r JOIN ayt_exam_tracks tr ON tr.exam_id = r.exam_id WHERE tr.track = ?
+    `).all(track) as { exam_id: string; id: string; result_scope: string; correct: number; incorrect: number;
+      average: number | null; questions: number }[];
+    const byExam = Map.groupBy(results, row => row.exam_id);
+    return rows.map(row => {
+      const examResults = byExam.get(row.id) ?? [];
+      const subjects = sections.map(id => {
+        const result = examResults.find(r => r.id === id && r.result_scope === "aggregate");
+        if (!result) throw new Error("AYT test sonucu eksik.");
+        return { correct: result.correct, incorrect: result.incorrect, average: result.average };
+      });
+      const parts = examResults.filter(r => r.result_scope === "direct" && partIds.some(id => id === r.id))
+        .map(({ id, correct, incorrect, average, questions }) => ({ id, correct, incorrect, average, questions }));
+      return { ...row, excluded: Boolean(row.excluded), subjects, parts, average_net: null };
+    });
+  });
+}
+
+export function readTytExamDetail(db: DatabaseSync, examId: string) {
+  return readExamDetail(db, examId);
+}
+
+export function readExamDetail(db: DatabaseSync, examId: string, scope?: AytScope): ExamDetail | null {
   if (!isExamId(examId)) return null;
   const id = examId.toLowerCase();
   return readTransaction(db, () => {
@@ -59,10 +100,14 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
              e.total_questions, e.total_correct, e.total_wrong, e.total_blank, e.total_net, e.average_net,
              a.note, a.exclude_from_trend AS excluded_flag
       FROM exams e LEFT JOIN exam_annotations a ON a.exam_id = e.id
-      WHERE e.id = ? AND e.exam_type = 'TYT'
-    `).get(id) as (Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_questions" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null }) | undefined;
+      WHERE e.id = ? AND e.exam_type = ?
+    `).get(id, scope ? "AYT" : "TYT") as (Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_questions" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null }) | undefined;
     if (!row) return null;
     const { excluded_flag, ...exam } = row;
+    const track = scope && trackKey(scope);
+    const trackRow = track && db.prepare("SELECT score FROM ayt_exam_tracks WHERE exam_id = ? AND track = ?").get(id, track);
+    if (track && !trackRow) return null;
+    const subjectIds = scope && new Set<string>(scopeSubjects(scope).map(subject => subject.id));
 
     const results = db.prepare(`
       SELECT r.subject_id, r.result_scope, r.question_count, r.correct_count, r.wrong_count, r.blank_count,
@@ -70,9 +115,9 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
       FROM exam_subject_results r JOIN subjects s ON s.id = r.subject_id
       WHERE r.exam_id = ? ORDER BY s.display_order, r.subject_id, r.result_scope
     `).all(id) as (SubjectResult & { subject_name: string; parent_id: string | null; display_order: number })[];
-    const rankings = db.prepare(`
-      SELECT scope, rank, participant_count FROM exam_rankings WHERE exam_id = ? ORDER BY scope
-    `).all(id) as Ranking[];
+    const rankings = (track
+      ? db.prepare("SELECT scope, rank, participant_count FROM ayt_exam_rankings WHERE exam_id = ? AND track = ? ORDER BY scope").all(id, track)
+      : db.prepare("SELECT scope, rank, participant_count FROM exam_rankings WHERE exam_id = ? ORDER BY scope").all(id)) as Ranking[];
     const questions = db.prepare(`
       SELECT q.id, q.subject_id, q.question_number, q.correct_answer, q.selected_answer, q.solution_url,
              t.name AS topic_name, t.needs_review
@@ -80,15 +125,26 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
       WHERE q.exam_id = ? ORDER BY s.display_order, q.subject_id, q.question_number
     `).all(id) as (Omit<DetailQuestion, "topic"> & { topic_name: string; needs_review: number })[];
 
+    const visible = results.filter(r => !subjectIds || subjectIds.has(r.subject_id));
+    if (trackRow) {
+      const totals = visible.filter(r => r.result_scope === "aggregate");
+      exam.total_questions = totals.reduce((sum, r) => sum + r.question_count, 0);
+      exam.total_correct = totals.reduce((sum, r) => sum + r.correct_count, 0);
+      exam.total_wrong = totals.reduce((sum, r) => sum + r.wrong_count, 0);
+      exam.total_blank = totals.reduce((sum, r) => sum + r.blank_count, 0);
+      exam.total_net = exam.total_correct - exam.total_wrong / 4;
+      exam.score = trackRow.score as number | null;
+      exam.average_net = null;
+    }
     return {
       ...exam,
       note: exam.note ?? null,
       excluded: excluded_flag === 1,
-      exam_subject_results: results.map(({ subject_name, parent_id, display_order, ...result }) => ({
+      exam_subject_results: visible.map(({ subject_name, parent_id, display_order, ...result }) => ({
         ...result, subject: { id: result.subject_id, name: subject_name, parent_id, display_order },
       })),
       exam_rankings: rankings.map(ranking => ({ ...ranking })),
-      exam_questions: questions.map(({ topic_name, needs_review, ...question }) => ({
+      exam_questions: questions.filter(q => !subjectIds || subjectIds.has(q.subject_id)).map(({ topic_name, needs_review, ...question }) => ({
         ...question, topic: { name: topic_name, needs_review: needs_review === 1 },
       })),
     };

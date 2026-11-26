@@ -5,12 +5,8 @@ import { parseTopicAnalysis, parseTopicBreakdown, parseTopicCatalog } from "../t
 import { assertAdminSession } from "./admin-session";
 import { readTransaction, transaction } from "./connection";
 
-const selectedExams = `
-  SELECT id, name, exam_date FROM exams
-  WHERE exam_type = 'TYT'
-  ORDER BY exam_date DESC, id DESC
-  LIMIT ?
-`;
+import { scopeSql } from "./exam-scope";
+import type { YksScope } from "../yks-scope";
 
 const answerCounts = `
   count(*) FILTER (WHERE q.correct_answer <> 'İPTAL') AS valid,
@@ -25,18 +21,20 @@ function sqliteLimit(examLimit: number | null) {
   return examLimit ?? -1;
 }
 
-function analysisRows(db: DatabaseSync, examLimit: number | null) {
+function analysisRows(db: DatabaseSync, examLimit: number | null, scope: YksScope) {
+  const { exams: scopedExams, subjectIds } = scopeSql(scope);
+  const selectedExams = scopedExams + " ORDER BY exam_date DESC, id DESC LIMIT ?";
   const limit = sqliteLimit(examLimit);
   const exams = db.prepare(`SELECT * FROM (${selectedExams}) ORDER BY exam_date, id`).all(limit);
-  const examTotal = db.prepare("SELECT count(*) AS total FROM exams WHERE exam_type = 'TYT'").get()!.total;
+  const examTotal = db.prepare(`SELECT count(*) AS total FROM (${scopedExams})`).get()!.total;
   const subjects = db.prepare(`
     SELECT id, name, parent_id, display_order FROM subjects
-    WHERE exam_type = 'TYT' ORDER BY display_order, id
+    WHERE id IN (${subjectIds}) ORDER BY display_order, id
   `).all();
   const groups = db.prepare(`
     SELECT g.id, g.subject_id, g.name, g.display_order
     FROM topic_groups g JOIN subjects s ON s.id = g.subject_id
-    WHERE s.exam_type = 'TYT' ORDER BY s.display_order, g.display_order, g.id
+    WHERE s.id IN (${subjectIds}) ORDER BY s.display_order, g.display_order, g.id
   `).all();
   const topics = db.prepare(`
     WITH counts AS (
@@ -52,24 +50,27 @@ function analysisRows(db: DatabaseSync, examLimit: number | null) {
       coalesce(c.cancelled, 0) AS cancelled, coalesce(c.exam_ids, '[]') AS exam_ids
     FROM topics t JOIN subjects s ON s.id = t.subject_id
     LEFT JOIN counts c ON c.topic_id = t.id
-    WHERE s.exam_type = 'TYT' ORDER BY t.subject_id, t.name
+    WHERE s.id IN (${subjectIds}) ORDER BY t.subject_id, t.name
   `).all(limit).map(row => ({ ...row, needs_review: row.needs_review === 1, exam_ids: JSON.parse(row.exam_ids as string) as unknown }));
   return { exam_total: examTotal, exams, subjects, groups, topics };
 }
 
-export function readTopicAnalysis(db: DatabaseSync, examLimit: number | null) {
-  return readTransaction(db, () => parseTopicAnalysis(analysisRows(db, examLimit)));
+export function readTopicAnalysis(db: DatabaseSync, examLimit: number | null, scope: YksScope = "tyt") {
+  return readTransaction(db, () => parseTopicAnalysis(analysisRows(db, examLimit, scope)));
 }
 
-export function readTopicBreakdown(db: DatabaseSync, topicId: string | null, examLimit: number | null) {
+export function readTopicBreakdown(db: DatabaseSync, topicId: string | null, examLimit: number | null, scope: YksScope = "tyt") {
+  const { exams: scopedExams, subjectIds } = scopeSql(scope);
+  const selectedExams = scopedExams + " ORDER BY exam_date DESC, id DESC LIMIT ?";
   if (typeof topicId !== "string" || !isUuid(topicId)) throw new Error("TOPIC_NOT_FOUND");
   const limit = sqliteLimit(examLimit);
   const id = topicId.toLowerCase();
   return readTransaction(db, () => {
     const topic = db.prepare(`
       SELECT t.id, t.name, t.subject_id, t.group_id, t.needs_review, g.name AS group_name
-      FROM topics t LEFT JOIN topic_groups g ON g.id = t.group_id WHERE t.id = ?
+      FROM topics t LEFT JOIN topic_groups g ON g.id = t.group_id WHERE t.id = ? AND t.subject_id IN (${subjectIds})
     `).get(id);
+    if (!topic) return parseTopicBreakdown({ topic: null, exams: [] });
     const exams = db.prepare(`
       SELECT e.id, e.name, e.exam_date, ${answerCounts},
         json_group_array(json_object(
@@ -85,10 +86,11 @@ export function readTopicBreakdown(db: DatabaseSync, topicId: string | null, exa
   });
 }
 
-export function readTopicCatalog(db: DatabaseSync) {
+export function readTopicCatalog(db: DatabaseSync, scope: YksScope = "tyt") {
+  const { subjectIds } = scopeSql(scope);
   return readTransaction(db, () => parseTopicCatalog({
-    ...analysisRows(db, null),
-    aliases: db.prepare("SELECT id, subject_id, group_id, alias FROM topic_aliases ORDER BY subject_id, alias").all(),
+    ...analysisRows(db, null, scope),
+    aliases: db.prepare(`SELECT id, subject_id, group_id, alias FROM topic_aliases WHERE subject_id IN (${subjectIds}) ORDER BY subject_id, alias`).all(),
   }));
 }
 

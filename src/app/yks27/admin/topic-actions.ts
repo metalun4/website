@@ -10,6 +10,11 @@ import { topicSubjectAllowed } from "@/lib/topic-view";
 
 function destination(form: FormData, notice: string, hash = "") {
   const params = new URLSearchParams();
+  const scope = form.get("scope");
+  if (scope === "say" || scope === "ea") {
+    params.set("exam", "ayt");
+    params.set("track", scope);
+  }
   const subject = String(form.get("subject") ?? "");
   const q = String(form.get("q") ?? "").trim().slice(0, 100);
   if (topicSubjectAllowed(subject)) params.set("subject", subject);

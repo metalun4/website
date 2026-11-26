@@ -3,17 +3,17 @@
 import { startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { saveTarget, type CoachActionState } from "../coach-actions";
+import { saveAytTarget, saveTarget, type CoachActionState } from "../coach-actions";
 
 const connectionError: CoachActionState = { error: "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene. Girdiğin değer korunuyor." };
 
 /** Admin-only target total net. An empty value removes the target. The draft is kept when the action fails. */
-export function TargetForm({ target }: { target: number | null }) {
+export function TargetForm({ target, track }: { target: number | null; track?: "say" | "ea" }) {
   const id = useId();
   const [draft, setDraft] = useState(target === null ? "" : String(target));
   const [state, action, pending] = useActionState(async (previous: CoachActionState, form: FormData) => {
     try {
-      const result = await saveTarget(previous, form);
+      const result = await (track ? saveAytTarget : saveTarget)(previous, form);
       if (result.success) setDraft(String(form.get("targetNet") ?? ""));
       return result;
     } catch { return connectionError; }
@@ -21,6 +21,7 @@ export function TargetForm({ target }: { target: number | null }) {
   const submit = (value: string) => {
     const data = new FormData();
     data.set("targetNet", value);
+    if (track) data.set("track", track);
     startTransition(() => action(data));
   };
   return <form className="mb-3 grid min-w-0 gap-2" onSubmit={event => {

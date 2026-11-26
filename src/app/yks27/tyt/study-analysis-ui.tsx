@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { scopeHref, type YksScope } from "@/lib/yks-scope";
 
-export function StudyFirstUsePrompt() {
-  return <p className="text-sm leading-6 text-muted">İşlediğin konuları karşılaştırmak için <Link href="/yks27/tyt/study" className="inline-flex min-h-11 items-center text-accent hover:underline">İşlenen konular sayfasında bitirdiğin tarihleri ekle</Link>.</p>;
+export function StudyFirstUsePrompt({ scope = "tyt" }: { scope?: YksScope }) {
+  return <p className="text-sm leading-6 text-muted">İşlediğin konuları karşılaştırmak için <Link href={scopeHref(scope, "study")} className="inline-flex min-h-11 items-center text-accent hover:underline">İşlenen konular sayfasında bitirdiğin tarihleri ekle</Link>.</p>;
 }
 
 export function StudyUnavailable({ state, retryHref }: { state: "error" | "unavailable"; retryHref: string }) {

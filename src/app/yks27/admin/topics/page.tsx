@@ -9,6 +9,8 @@ import { normalizeTopic } from "@/lib/exam-import/normalize";
 import { combineTopics, metricsOf } from "@/lib/topic-stats";
 import { topicSubjectAllowed, type TopicCatalog } from "@/lib/topic-view";
 import { queryValue, type Query } from "@/lib/yks-navigation";
+import { commonHref, scopeFromTrack, scopeHref, scopeSubjects, type YksScope } from "@/lib/yks-scope";
+import { ScopeSwitch } from "../../scope-switch";
 import { number } from "../../tyt/data";
 import { assignTopic, clearTopicGroup, deleteTopicAlias, saveTopicAlias } from "../topic-actions";
 
@@ -28,13 +30,14 @@ function affected(topic: TopicCatalog["topics"][number]) {
   return topic.counts.valid + topic.counts.cancelled;
 }
 
-function TopicForms({ topic, groups, subject, q }: { topic: TopicCatalog["topics"][number]; groups: TopicCatalog["groups"]; q: string; subject: string }) {
+function TopicForms({ topic, groups, subject, q, scope }: { scope: YksScope; topic: TopicCatalog["topics"][number]; groups: TopicCatalog["groups"]; q: string; subject: string }) {
   const questions = affected(topic);
   const metrics = metricsOf(topic);
   return <article id={`konu-${topic.id}`} className="scroll-mt-6 border-t border-border py-4">
     <p className="break-words font-medium">{topic.name}</p>
     <p className="mt-1 text-sm text-muted tabular-nums">{number(questions, 0)} soru etkilenir · {number(metrics.valid, 0)} geçerli · {number(metrics.cancelled, 0)} iptal{normalizeTopic(topic.name) === "iptal" ? " · İPTAL bir müfredat konusu değildir" : ""}</p>
     <form action={assignTopic} className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <input type="hidden" name="scope" value={scope} />
       <input type="hidden" name="topicId" value={topic.id} />
       {subject ? <input type="hidden" name="subject" value={subject} /> : null}
       {q ? <input type="hidden" name="q" value={q} /> : null}
@@ -50,6 +53,7 @@ function TopicForms({ topic, groups, subject, q }: { topic: TopicCatalog["topics
       </div>
     </form>
     {topic.groupId ? <form action={clearTopicGroup} className="mt-3 flex flex-wrap items-center gap-3">
+      <input type="hidden" name="scope" value={scope} />
       <input type="hidden" name="topicId" value={topic.id} />
       {subject ? <input type="hidden" name="subject" value={subject} /> : null}
       {q ? <input type="hidden" name="q" value={q} /> : null}
@@ -62,11 +66,12 @@ function TopicForms({ topic, groups, subject, q }: { topic: TopicCatalog["topics
 export default async function TopicAdminPage({ searchParams }: { searchParams: Promise<Query> }) {
   await requireAdmin();
   const query = await searchParams;
-  const subject = topicSubjectAllowed(queryValue(query.subject)) ? queryValue(query.subject) : "";
+  const scope = query.exam === "ayt" ? scopeFromTrack(query.track) : "tyt";
+  const subject = scopeSubjects(scope).some(s => s.id === query.subject) && topicSubjectAllowed(queryValue(query.subject)) ? queryValue(query.subject) : "";
   const q = queryValue(query.q).trim().slice(0, 100);
   const notice = notices[queryValue(query.notice)] ?? "";
   const needle = normalizeTopic(q);
-  const catalog = await loadTopicCatalog();
+  const catalog = await loadTopicCatalog(scope);
   const inSubject = (id: string) => !subject || id === subject;
   const matches = (...names: string[]) => !needle || names.some(name => normalizeTopic(name).includes(needle));
   const topics = catalog.topics.filter(topic => inSubject(topic.subjectId));
@@ -75,13 +80,15 @@ export default async function TopicAdminPage({ searchParams }: { searchParams: P
   const visibleSubjects = subject ? subjectOptions.filter(item => item.id === subject) : subjectOptions;
   return <main className="yks-page"><div className="mx-auto max-w-5xl">
     <header className="mb-6">
-      <nav aria-label="İçerik yolu" className="mb-3"><ol className="flex flex-wrap items-center gap-2 text-xs text-muted"><li><Link href="/yks27/admin" className="inline-flex items-center hover:text-accent">Yönetim</Link></li><li aria-hidden="true">/</li><li aria-current="page">Konu yönetimi</li></ol></nav>
+      <nav aria-label="İçerik yolu" className="mb-3"><ol className="flex flex-wrap items-center gap-2 text-xs text-muted"><li><Link href={commonHref(scope, "/yks27/admin")} className="inline-flex items-center hover:text-accent">Yönetim</Link></li><li aria-hidden="true">/</li><li aria-current="page">Konu yönetimi</li></ol></nav>
       <h1 id="yks-content" tabIndex={-1} className="text-3xl font-semibold tracking-tight">Konu Yönetimi</h1>
+      <ScopeSwitch scope={scope} section="/yks27/admin/topics" />
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">İçe aktarılan etiketleri müfredat gruplarına bağla. Soru kayıtları değişmez; istatistikler konu ile grup ilişkisi üzerinden hesaplanır.</p>
-      <p className="mt-3"><Link href="/yks27/tyt/topics" className="text-accent hover:underline">Konu başarı analizine git</Link></p>
+      <p className="mt-3"><Link href={scopeHref(scope, "topics")} className="text-accent hover:underline">Konu başarı analizine git</Link></p>
     </header>
     {notice ? <p role="status" className="mb-4 rounded-lg border border-border bg-surface-muted px-4 py-3">{notice}</p> : null}
     <form action="/yks27/admin/topics" className="yks-panel mb-6 grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto] sm:items-end">
+      {scope !== "tyt" && <><input type="hidden" name="exam" value="ayt" /><input type="hidden" name="track" value={scope} /></>}
       <label className="block min-w-0">Ders
         <NativeSelect name="subject" defaultValue={subject} className=" mt-1">
           <NativeSelectOption value="">Tüm dersler</NativeSelectOption>
@@ -97,7 +104,7 @@ export default async function TopicAdminPage({ searchParams }: { searchParams: P
     <section id="gruplanmamis" aria-labelledby="unassigned-heading" className="yks-panel mb-6 scroll-mt-6">
       <h2 id="unassigned-heading" className="text-xl font-semibold">Grupsuz konular ({number(unassigned.length, 0)})</h2>
       <p className="mt-2 text-sm leading-6 text-muted">Otomatik eşleşme bunları bir gruba zorlamaz. Birden fazla müfredat başlığını kapsayan etiketleri ve İPTAL’i boş bırakabilirsin.</p>
-      {unassigned.length === 0 ? <p className="mt-4 text-muted">Bu filtrede grupsuz konu yok.</p> : unassigned.map(topic => <TopicForms key={topic.id} topic={topic} groups={catalog.groups.filter(group => group.subjectId === topic.subjectId).sort((a, b) => a.displayOrder - b.displayOrder)} subject={subject} q={q} />)}
+      {unassigned.length === 0 ? <p className="mt-4 text-muted">Bu filtrede grupsuz konu yok.</p> : unassigned.map(topic => <TopicForms key={topic.id} topic={topic} groups={catalog.groups.filter(group => group.subjectId === topic.subjectId).sort((a, b) => a.displayOrder - b.displayOrder)} subject={subject} q={q} scope={scope} />)}
     </section>
     {visibleSubjects.map(subjectRow => {
       const groups = catalog.groups.filter(group => group.subjectId === subjectRow.id).sort((a, b) => a.displayOrder - b.displayOrder);
@@ -116,12 +123,13 @@ export default async function TopicAdminPage({ searchParams }: { searchParams: P
           return <details key={group.id} id={`grup-${group.id}`} open={Boolean(needle)} className="scroll-mt-6 rounded-xl border border-border bg-surface">
             <summary className="min-h-11 cursor-pointer px-4 py-4 hover:bg-surface-muted"><span className="block break-words font-semibold">{group.name}</span><span className="mt-1 block text-sm text-muted tabular-nums">{number(members.length, 0)} görünen konu · {number(totals.valid + totals.cancelled, 0)} soru</span></summary>
             <div className="border-t border-border px-4 pb-4">
-              {members.length === 0 ? <p className="pt-4 text-sm text-muted">Bu grupta içe aktarılmış konu yok.</p> : members.map(topic => <TopicForms key={topic.id} topic={topic} groups={groups} subject={subject} q={q} />)}
+              {members.length === 0 ? <p className="pt-4 text-sm text-muted">Bu grupta içe aktarılmış konu yok.</p> : members.map(topic => <TopicForms key={topic.id} topic={topic} groups={groups} subject={subject} q={q} scope={scope} />)}
               <h3 className="mt-5 font-semibold">Takma adlar</h3>
               <p className="mt-1 text-sm text-muted">Yeni bir denemede aynı etiket ilk kez görülürse bu gruba bağlanır. Silmek, daha önce bağlanmış konunun grubunu değiştirmez.</p>
               {aliases.length === 0 ? <p className="mt-3 text-sm text-muted">Takma ad yok.</p> : <ul className="mt-3 divide-y divide-border">{aliases.map(alias => <li key={alias.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <span className="min-w-0 break-words">{alias.alias}</span>
                 <form action={deleteTopicAlias} className="flex flex-wrap items-center gap-3">
+                  <input type="hidden" name="scope" value={scope} />
                   <input type="hidden" name="aliasId" value={alias.id} />
                   <input type="hidden" name="groupId" value={group.id} />
                   {subject ? <input type="hidden" name="subject" value={subject} /> : null}
@@ -131,6 +139,7 @@ export default async function TopicAdminPage({ searchParams }: { searchParams: P
                 </form>
               </li>)}</ul>}
               <form action={saveTopicAlias} className="mt-4 grid gap-3">
+                <input type="hidden" name="scope" value={scope} />
                 <input type="hidden" name="groupId" value={group.id} />
                 <input type="hidden" name="subjectId" value={group.subjectId} />
                 {subject ? <input type="hidden" name="subject" value={subject} /> : null}
