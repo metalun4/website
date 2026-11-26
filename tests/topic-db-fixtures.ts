@@ -17,6 +17,6 @@ export function setupTopicDatabase(t: TestContext, path = ":memory:") {
 }
 
 export function topicFixtureReport(): ParsedExam {
-  const { exam, questions, subjects, rankings } = goldens[0];
-  return structuredClone({ exam, questions, subjects, rankings, warnings: [] });
+  const { exam, questions, subjects, rankings, estimates } = goldens[0];
+  return structuredClone({ exam, questions, subjects, rankings, estimates, warnings: [] });
 }

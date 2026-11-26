@@ -17,6 +17,7 @@ import { AnswerDistribution } from "./answer-distribution";
 import { LostNet, type StudyPriority } from "./lost-net";
 import { StudyDashboardSummary } from "./study-summary";
 import { SubjectHeatmap } from "./subject-heatmap";
+import { ScoreRankTrend } from "./score-rank-trend";
 
 export const metadata: Metadata = {
   title: "TYT Gelişim Paneli | YKS 2027",
@@ -151,6 +152,10 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
           ]}
         />
       </section>
+      <ScoreRankTrend
+        exams={exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, score: exam.score ?? null, estimates: exam.estimates ?? [] }))}
+        admin={current.role === "admin"}
+      />
       <SubjectSnapshot latest={latest} />
       <LazyDetails label="Ayrıntılı analiz · Performans, doğruluk ve DPS">
         <AdvancedAnalytics exams={points} trendIncludesHidden={range !== "all" && exams.length < all.length} />

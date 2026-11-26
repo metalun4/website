@@ -1,4 +1,4 @@
-import type { Answer, ExamInfo, Ranking, SubjectResult } from "./exam-import/types";
+import type { Answer, ExamInfo, RankEstimate, Ranking, SubjectResult } from "./exam-import/types";
 
 export type DetailSubject = { id: string; name: string; parent_id: string | null; display_order: number };
 export type DetailResult = SubjectResult & { subject: DetailSubject };
@@ -8,7 +8,7 @@ export type DetailQuestion = {
   solution_url: string | null; topic: { name: string; needs_review: boolean };
 };
 export type ExamDetail = Pick<ExamInfo, "name" | "exam_date" | "institution_name" | "class_label" | "score" | "total_questions" | "total_correct" | "total_wrong" | "total_blank" | "total_net" | "average_net"> & {
-  id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_questions: DetailQuestion[];
+  id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_rank_estimates: RankEstimate[]; exam_questions: DetailQuestion[];
 };
 export const rankingLabels = { general: "Genel", institution: "Kurum", branch: "Şube", class: "Sınıf" } as const;
 export const statusLabels = { all: "Tümü", review: "Yanlış ve boş", correct: "Doğru", incorrect: "Yanlış", blank: "Boş", cancelled: "İptal" } as const;

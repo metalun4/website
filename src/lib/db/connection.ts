@@ -5,13 +5,16 @@ import { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, timestampParts } from "../exam-import/normalize";
 import { seedCurriculum } from "./seed";
 
-const migrations = ["001-app.sql", "002-auth.sql"];
+const migrations = ["001-app.sql", "002-auth.sql", "003-rank-estimates.sql"];
+export const SCHEMA_VERSION = migrations.length;
 const applicationId = 0x594b5332; // YKS2
 const examTables = [
   "viewer_pins", "viewer_sessions", "login_attempts", "exams", "subjects", "topic_groups", "topics", "topic_aliases",
   "topic_label_corrections", "exam_questions", "exam_subject_results", "exam_rankings", "topic_group_study",
 ];
 const authTables = ["auth_user", "auth_account", "auth_session", "auth_verification"];
+// Added by migration 3. Version 1 and 2 databases are upgraded, so they must not require it.
+const rankEstimateTables = ["exam_rank_estimates"];
 const appDatabase = globalThis as typeof globalThis & { yksDatabase?: DatabaseSync };
 const controlChars = /\p{Cc}/u;
 
@@ -68,7 +71,12 @@ function verifySchema(db: DatabaseSync, allowEmpty: boolean) {
       const tables = new Set(db.prepare(`
         SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND strict = 1
       `).all().map(row => row.name));
-      if (examTables.every(table => tables.has(table)) && (version === 1 || authTables.every(table => tables.has(table)))) return version;
+      const required = [
+        ...examTables,
+        ...(version >= 2 ? authTables : []),
+        ...(version >= 3 ? rankEstimateTables : []),
+      ];
+      if (required.every(table => tables.has(table))) return version;
     }
     throw new Error("File is not a website SQLite database.");
   });

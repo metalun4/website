@@ -86,10 +86,11 @@ function ImportReview({ file, onBusy }: { file: File | null; onBusy: (busy: bool
         </TableBody>
       </Table>
       <ul>{preview.rankings.map(r => <li key={r.scope}>{scopeNames[r.scope]}: {number(r.rank, 0)} / {number(r.participant_count, 0)}</li>)}</ul>
+      <p>{preview.estimates.length ? `ÖSYM tahmini sıralama: ${preview.estimates.map(e => `${e.year}: ${number(e.rank, 0)}`).join(" · ")}` : "ÖSYM tahmini sıralama okunamadı."}</p>
       {preview.warnings.map(w => <p key={w} className="text-muted">{w}</p>)}
       <ReviewLabels labels={preview.reviewTopics} />
       <UnassignedLabels labels={preview.unassignedLabels} />
-      {preview.duplicate && <p role="status">Bu rapor zaten kayıtlı. Onaylandığında mevcut kayıt korunur.</p>}
+      {preview.duplicate && <p role="status">Bu rapor zaten kayıtlı. Onaylarsan yalnızca ÖSYM tahmini sıralamalar eklenir veya güncellenir; diğer kayıtlar değişmez.</p>}
       {preview.collision && <p role="alert" className="text-incorrect">Mevcut bir sınavla olası çakışma bulundu. Tarihi ve sonuçları karşılaştırın; çakışma giderilmeden içe aktarılamaz.</p>}
       <input type="hidden" name="receipt" value={preview.receipt} />
       <Button name="mode" value="confirm" disabled={pending || preview.collision} >{preview.duplicate ? "Mevcut kaydı doğrula" : "Onayla ve içe aktar"}</Button>

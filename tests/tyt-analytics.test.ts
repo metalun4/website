@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 import { AdvancedAnalytics, type AnalyticsExam } from "@/app/yks27/tyt/analytics";
-import { chartModel, chartScaleDomain } from "@/app/yks27/tyt/chart-model";
+import { chartModel, chartScaleDomain, chartValue } from "@/app/yks27/tyt/chart-model";
 import { chartYDomain, movingAverage3, visibleSlice } from "@/app/yks27/tyt/data";
 
 test("SMA-3 waits for three consecutive finite results and never treats gaps as zero", () => {
@@ -133,4 +133,23 @@ test("chart axes keep the reference label, inset markers, and show the year only
   const ys = referenced.series[0].points.map(point => point.cy);
   assert.ok(Math.min(...ys) > referenced.top);
   assert.ok(Math.max(...ys) < referenced.height - referenced.bottom);
+});
+
+test("ranking charts can invert the axis so a smaller rank is drawn higher, with whole-number labels", () => {
+  const exams = [
+    { id: "a", name: "A", date: "2025-09-01" },
+    { id: "b", name: "B", date: "2026-06-01" },
+  ];
+  const values = [400000, 300000];
+  const plain = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values }], width: 640 });
+  assert.ok(plain.series[0].points[0].cy < plain.series[0].points[1].cy, "Default axes keep larger values higher");
+
+  const inverted = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values }], width: 640, invert: true, decimals: 0 });
+  assert.ok(inverted.series[0].points[1].cy < inverted.series[0].points[0].cy, "The smaller rank is drawn higher");
+  assert.ok(inverted.ticks.length > 1);
+  assert.ok(inverted.ticks.every(tick => !tick.label.includes(",")), "Whole-number tick labels have no decimal part");
+  assert.equal(chartValue(364289, "", 0), "364.289");
+  assert.equal(chartValue(364289.5, "", 0).includes(","), false);
+  assert.equal(chartValue(0.5, " net"), "0,50 net", "Existing callers keep two decimals by default");
+  assert.equal(chartValue(null, "", 0), "Veri yok");
 });

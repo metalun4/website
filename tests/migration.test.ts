@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import type { DatabaseSync } from "node:sqlite";
 import { hashSync } from "bcryptjs";
 import { writeAdminAccount } from "../src/lib/db/admin-account";
-import { openDatabase, openReadOnlyDatabase } from "../src/lib/db/connection";
+import { openDatabase, openReadOnlyDatabase, SCHEMA_VERSION } from "../src/lib/db/connection";
 import { readTopicAnalysis } from "../src/lib/db/topic-analysis";
 import { resolveTopicGroup } from "../src/lib/db/topic-groups";
 import { readStudyAnalysis } from "../src/lib/db/topic-study";
@@ -179,12 +179,13 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
     const legacy = openDatabase(target);
     let original;
     try {
-      // The additive second migration owns only the auth tables and their indexes.
+      // The additive second and third migrations own only the auth tables and the estimate table.
       legacy.exec(`
         DROP TABLE auth_account;
         DROP TABLE auth_session;
         DROP TABLE auth_verification;
         DROP TABLE auth_user;
+        DROP TABLE exam_rank_estimates;
         PRAGMA application_id = 0;
         PRAGMA user_version = 1;
       `);
@@ -199,12 +200,42 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
 
     const upgraded = openDatabase(target);
     try {
-      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 2);
+      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
       assert.equal(upgraded.prepare("PRAGMA application_id").get()?.application_id, 0x594b5332);
       assert.equal(upgraded.prepare("SELECT count(*) AS total FROM auth_user").get()?.total, 0);
       assert.deepEqual(appRows(upgraded), original);
       assert.deepEqual(readTopicAnalysis(upgraded, null), parseTopicAnalysis(snapshot.topics));
       assert.deepEqual(readStudyAnalysis(upgraded, snapshot.tables.exams[0].id, false), parseStudyAnalysis(snapshot.study[0], false));
+      assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
+    } finally { upgraded.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("SQLite upgrades a version-two database to the rank estimate table without changing any row", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "website-estimates-"));
+  try {
+    const target = join(directory, "version-two.sqlite");
+    const snapshot = createFixture(target);
+    const appRows = (db: DatabaseSync) => Object.keys(snapshot.tables).map(name => db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
+    const current = openDatabase(target);
+    let original;
+    try {
+      // The third migration owns only the estimate table, so removing it leaves a valid version-two file.
+      current.exec(`
+        DROP TABLE exam_rank_estimates;
+        PRAGMA user_version = 2;
+      `);
+      original = appRows(current);
+    } finally { current.close(); }
+    assert.equal(SCHEMA_VERSION, 3);
+
+    const upgraded = openDatabase(target);
+    try {
+      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 3);
+      assert.deepEqual(appRows(upgraded), original);
+      assert.equal(upgraded.prepare("SELECT count(*) AS total FROM exam_rank_estimates").get()?.total, 0);
+      const table = upgraded.prepare("SELECT strict FROM pragma_table_list WHERE name = 'exam_rank_estimates'").get();
+      assert.equal(table?.strict, 1);
       assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
     } finally { upgraded.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }

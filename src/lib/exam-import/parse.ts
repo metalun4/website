@@ -1,5 +1,5 @@
 import { turkishDate, turkishNumber } from "./normalize";
-import { ImportError, SUBJECTS, type Counts, type ExtractedPdf, type ParsedExam, type ParsedQuestion, type SubjectId, type SubjectResult, type TextBox } from "./types";
+import { ImportError, SUBJECTS, type Counts, type ExtractedPdf, type ParsedExam, type ParsedQuestion, type RankEstimate, type SubjectId, type SubjectResult, type TextBox } from "./types";
 import { validateExam } from "./validate";
 
 function fail(message: string): never { throw new ImportError("LAYOUT", message); }
@@ -36,6 +36,29 @@ function cells(row: Line, positions: number[]): string[] {
     const center = b.x + b.width / 2;
     return center >= (i ? (positions[i - 1] + x) / 2 : -Infinity) && center < (i + 1 < positions.length ? (x + positions[i + 1]) / 2 : Infinity);
   })));
+}
+// ÖSYM estimates are supplementary. A column that cannot be read is skipped with
+// its own warning, so the rankings and every other result still import.
+function readEstimates(header: Line, row: Line, boundary: number, warnings: string[]): RankEstimate[] {
+  try {
+    const columns = header.boxes.filter(b => /^osym\d{2}$/.test(fold(b.text))).sort((a, b) => a.x - b.x);
+    if (!columns.length) return [];
+    const years = columns.map(b => 2000 + Number(fold(b.text).slice(4)));
+    const values = cells({ ...row, boxes: row.boxes.filter(b => b.x + b.width / 2 >= boundary) }, columns.map(b => b.x + b.width / 2));
+    const repeated = new Set(years.filter((year, i) => years.indexOf(year) !== i));
+    const estimates: RankEstimate[] = [];
+    columns.forEach((_, i) => {
+      const year = years[i];
+      let rank = NaN;
+      try { rank = turkishNumber(values[i]); } catch { rank = NaN; }
+      if (repeated.has(year) || !Number.isInteger(rank) || rank <= 0 || rank > 2147483647) warnings.push(`ÖSYM ${year} tahmini sıralaması okunamadı; diğer sonuçlar içe aktarıldı.`);
+      else estimates.push({ year, rank });
+    });
+    return estimates.sort((a, b) => a.year - b.year);
+  } catch {
+    warnings.push("ÖSYM tahmini sıralamaları okunamadı; diğer sonuçlar içe aktarıldı.");
+    return [];
+  }
 }
 const rowSubjects: Record<string, [SubjectId, "direct" | "aggregate"]> = {
   "tyt-turkce": ["tyt_turkish", "direct"], "tarih": ["tyt_history", "direct"], "cografya": ["tyt_geography", "direct"], "felsefe": ["tyt_philosophy", "direct"], "din kulturu": ["tyt_religion", "direct"],
@@ -89,13 +112,16 @@ export function parsePdf(pdf: ExtractedPdf): ParsedExam {
   // Keep an explicit right boundary: ÖSYM estimate columns are not rankings.
   const osym = rh.boxes.filter(b => fold(b.text).startsWith("osym")).sort((a, b) => a.x - b.x)[0];
   if (!osym) fail("Sıralama sütun sınırı belirlenemedi.");
-  const bounded = (row: Line) => ({ ...row, boxes: row.boxes.filter(b => b.x + b.width / 2 < (rankX[5] + osym.x + osym.width / 2) / 2) });
+  const columnBoundary = (rankX[5] + osym.x + osym.width / 2) / 2;
+  const bounded = (row: Line) => ({ ...row, boxes: row.boxes.filter(b => b.x + b.width / 2 < columnBoundary) });
   const rr = rankRows.find(r => /^TYT\b/.test(r.text));
   const pr = rankRows.find(r => fold(r.text).startsWith("katilimci sayilari"));
   if (!rr || !pr) fail("Sıralama veya katılımcı satırı eksik.");
   const values = cells(bounded(rr), rankX), participants = cells(bounded(pr), rankX);
   const scopes = ["general", "institution", "branch", "class"] as const;
   const rankings = scopes.map((scope, i) => ({ scope, rank: turkishNumber(values[i + 2]), participant_count: turkishNumber(participants[i + 2]) }));
+  const warnings: string[] = [];
+  const estimates = readEstimates(rh, rr, columnBoundary, warnings);
 
   const p2 = lines(second.text);
   if (heading(p2, "konu analizi") < 0) fail("Konu analizi sayfası eksik.");
@@ -136,7 +162,7 @@ export function parsePdf(pdf: ExtractedPdf): ParsedExam {
   const institution = header[0] && !/(ad soyad|numara|sinav|kitapcik|sinif)/.test(fold(header[0].text)) ? header[0].text : null;
   const report: ParsedExam = {
     exam: { exam_type: "TYT", name, exam_date: examDate, institution_name: institution, class_label: classLabel, score: values[1] ? turkishNumber(values[1]) : null, total_questions: total.question_count, total_correct: total.correct_count, total_wrong: total.wrong_count, total_blank: total.blank_count, total_net: total.net, average_net: total.average_net, report_generated_at: reportGeneratedAt, source_pdf_path: null },
-    subjects, rankings, questions, warnings: [],
+    subjects, rankings, questions, estimates, warnings,
   };
   const mapped = questions.filter(q => q.solution_url).length;
   if (mapped !== second.links.length) fail("Çözüm bağlantılarının tümü tek bir soru satırıyla eşleştirilemedi.");

@@ -172,6 +172,20 @@
         "participant_count": 8.0
       }
     ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 709281
+      },
+      {
+        "year": 2024,
+        "rank": 689326
+      },
+      {
+        "year": 2025,
+        "rank": 670010
+      }
+    ],
     "questions": [
       {
         "question_number": 1,
@@ -1306,6 +1320,20 @@
         "scope": "class",
         "rank": 1.0,
         "participant_count": 5.0
+      }
+    ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 452669
+      },
+      {
+        "year": 2024,
+        "rank": 431301
+      },
+      {
+        "year": 2025,
+        "rank": 418154
       }
     ],
     "questions": [
@@ -2444,6 +2472,20 @@
         "participant_count": 6.0
       }
     ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 443962
+      },
+      {
+        "year": 2024,
+        "rank": 422738
+      },
+      {
+        "year": 2025,
+        "rank": 409428
+      }
+    ],
     "questions": [
       {
         "question_number": 1,
@@ -3578,6 +3620,20 @@
         "scope": "class",
         "rank": 2.0,
         "participant_count": 6.0
+      }
+    ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 320885
+      },
+      {
+        "year": 2024,
+        "rank": 306852
+      },
+      {
+        "year": 2025,
+        "rank": 288776
       }
     ],
     "questions": [
@@ -4716,6 +4772,20 @@
         "participant_count": 6.0
       }
     ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 440929
+      },
+      {
+        "year": 2024,
+        "rank": 419989
+      },
+      {
+        "year": 2025,
+        "rank": 406564
+      }
+    ],
     "questions": [
       {
         "question_number": 1,
@@ -5850,6 +5920,20 @@
         "scope": "class",
         "rank": 3.0,
         "participant_count": 5.0
+      }
+    ],
+    "estimates": [
+      {
+        "year": 2023,
+        "rank": 256333
+      },
+      {
+        "year": 2024,
+        "rank": 246568
+      },
+      {
+        "year": 2025,
+        "rank": 224947
       }
     ],
     "questions": [

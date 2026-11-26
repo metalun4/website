@@ -32,6 +32,8 @@ export type Exam = {
   average_net: number | null;
   subjects: SubjectResult[];
   parts?: ExamPart[];
+  /** ÖSYM estimated rankings by year, ascending. Missing for exams imported before the estimates existed. */
+  estimates?: { year: number; rank: number }[];
 };
 
 export function answerTotals(correct: number | null, incorrect: number | null, questions: number) {

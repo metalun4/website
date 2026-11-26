@@ -27,8 +27,8 @@ function rowCount(db: DatabaseSync, table: string) {
 }
 
 function reportFromGolden() {
-  const { exam, questions, subjects, rankings } = goldens[0];
-  return structuredClone({ exam, questions, subjects, rankings, warnings: [] });
+  const { exam, questions, subjects, rankings, estimates } = goldens[0];
+  return structuredClone({ exam, questions, subjects, rankings, estimates, warnings: [] });
 }
 
 const questionOrder = (a: { subject_id: string; question_number: number }, b: { subject_id: string; question_number: number }) =>
@@ -72,6 +72,7 @@ test("six PDF imports preserve exam, question, subject and ranking values and re
   assert.equal(rowCount(db, "exam_questions"), 720);
   assert.equal(rowCount(db, "exam_subject_results"), 78);
   assert.equal(rowCount(db, "exam_rankings"), 24);
+  assert.equal(rowCount(db, "exam_rank_estimates"), 18);
 
   const cancelled = await fixtureReport("5ade3e51cd986a20854fff3770ec091034061db5.pdf");
   const cancelledId = importTytExam(db, cancelled, admin).exam_id!;
@@ -86,6 +87,7 @@ test("six PDF imports preserve exam, question, subject and ranking values and re
   assert.equal(rowCount(db, "exam_questions"), 720);
   assert.equal(rowCount(db, "exam_subject_results"), 78);
   assert.equal(rowCount(db, "exam_rankings"), 24);
+  assert.equal(rowCount(db, "exam_rank_estimates"), 18, "Deleting the cancelled exam cascades its estimates only");
 
   const topicsBefore = rowCount(db, "topics");
   assert.equal(importTytExam(db, first, admin).status, "duplicate");
@@ -144,6 +146,51 @@ test("six PDF imports preserve exam, question, subject and ranking values and re
   assert.throws(() => db.exec("INSERT INTO subjects VALUES ('ayt_geometry', 'Geometri', 'AYT', 'tyt_math', NULL, 21)"), /SUBJECT_EXAM_TYPE/);
   db.prepare("DELETE FROM auth_session WHERE id = ?").run(admin);
   assert.throws(() => importTytExam(db, first, admin), /ADMIN_REQUIRED/);
+});
+
+test("ÖSYM estimates are stored once, restored by a repeated upload, corrected in place and never deleted by one", async t => {
+  designateAdmin(t);
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const admin = createAdminFixture(db);
+  const report = structuredClone(await fixtureReport(goldens[0].file));
+  const stored = (id: string) => db.prepare("SELECT year, estimated_rank AS rank FROM exam_rank_estimates WHERE exam_id = ? ORDER BY year")
+    .all(id).map(row => ({ ...row }));
+  const snapshot = () => ["exams", "exam_questions", "exam_subject_results", "exam_rankings", "topics", "subjects", "auth_session"]
+    .map(table => rowCount(db, table));
+
+  const imported = importTytExam(db, report, admin);
+  assert.equal(imported.status, "imported");
+  assert.equal(imported.estimates_updated, undefined);
+  const id = imported.exam_id!;
+  assert.deepEqual(stored(id), goldens[0].estimates);
+  assert.deepEqual(listTytExams(db).find(exam => exam.id === id)!.estimates, goldens[0].estimates);
+  assert.deepEqual(readTytExamDetail(db, id)!.exam_rank_estimates, goldens[0].estimates);
+
+  // An exam imported before estimates existed has no rows. The same PDF fills them.
+  db.prepare("DELETE FROM exam_rank_estimates WHERE exam_id = ?").run(id);
+  assert.deepEqual(listTytExams(db).find(exam => exam.id === id)!.estimates, []);
+  const before = snapshot();
+  const filled = importTytExam(db, report, admin);
+  assert.equal(filled.status, "duplicate");
+  assert.equal(filled.exam_id, id);
+  assert.equal(filled.estimates_updated, 3);
+  assert.deepEqual(stored(id), goldens[0].estimates);
+  assert.deepEqual(snapshot(), before, "A repeated upload changes no other table");
+
+  assert.equal(importTytExam(db, report, admin).estimates_updated, 0, "An unchanged estimate is not counted again");
+  const withoutEstimates = structuredClone(report);
+  withoutEstimates.estimates = [];
+  assert.equal(importTytExam(db, withoutEstimates, admin).estimates_updated, 0);
+  assert.deepEqual(stored(id), goldens[0].estimates, "A report without estimates never deletes stored ones");
+
+  const corrected = structuredClone(report);
+  corrected.estimates = [{ year: 2024, rank: 689327 }, { year: 2026, rank: 1 }];
+  const result = importTytExam(db, corrected, admin);
+  assert.equal(result.status, "duplicate");
+  assert.equal(result.estimates_updated, 2);
+  assert.deepEqual(stored(id), [{ year: 2023, rank: 709281 }, { year: 2024, rank: 689327 }, { year: 2025, rank: 670010 }, { year: 2026, rank: 1 }]);
+  assert.deepEqual(snapshot(), before, "Estimate corrections leave the exam record untouched");
 });
 
 test("preview uses printed labels and import follows same-subject corrections while retaining the source for duplicates", t => {
