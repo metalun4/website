@@ -5,7 +5,7 @@ export type DetailResult = SubjectResult & { subject: DetailSubject };
 export type DetailQuestion = {
   id: string; subject_id: string; question_number: number;
   correct_answer: Answer | "İPTAL"; selected_answer: Answer | null;
-  solution_url: string | null; topic: { name: string; needs_review: boolean };
+  solution_url: string | null; topic: { name: string; needs_review: boolean; subject_id?: string };
 };
 export type ExamDetail = Pick<ExamInfo, "name" | "exam_date" | "institution_name" | "class_label" | "score" | "total_questions" | "total_correct" | "total_wrong" | "total_blank" | "total_net" | "average_net"> & {
   id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_questions: DetailQuestion[];

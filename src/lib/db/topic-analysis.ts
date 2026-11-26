@@ -16,6 +16,14 @@ const answerCounts = `
   count(*) FILTER (WHERE q.correct_answer = 'İPTAL') AS cancelled
 `;
 
+// Keep unused catalog entries. Hide an ungrouped source label only if every
+// question behind it was reviewed to a different topic across the full history.
+const visibleTopic = `(
+  t.group_id IS NOT NULL
+  OR NOT EXISTS (SELECT 1 FROM exam_questions q WHERE q.topic_id = t.id)
+  OR EXISTS (SELECT 1 FROM exam_questions q WHERE coalesce(q.reviewed_topic_id, q.topic_id) = t.id)
+)`;
+
 function sqliteLimit(examLimit: number | null) {
   if (examLimit !== null && examLimit !== 5 && examLimit !== 10) throw new Error("INVALID_RANGE");
   return examLimit ?? -1;
@@ -38,19 +46,19 @@ function analysisRows(db: DatabaseSync, examLimit: number | null, scope: YksScop
   `).all();
   const topics = db.prepare(`
     WITH counts AS (
-      SELECT q.topic_id, ${answerCounts},
+      SELECT coalesce(q.reviewed_topic_id, q.topic_id) AS effective_topic_id, ${answerCounts},
         json_group_array(DISTINCT q.exam_id ORDER BY q.exam_id)
           FILTER (WHERE q.correct_answer <> 'İPTAL') AS exam_ids
       FROM exam_questions q JOIN (${selectedExams}) e ON e.id = q.exam_id
-      GROUP BY q.topic_id
+      GROUP BY effective_topic_id
     )
     SELECT t.id, t.name, t.subject_id, t.group_id, t.needs_review,
       coalesce(c.valid, 0) AS valid, coalesce(c.correct, 0) AS correct,
       coalesce(c.wrong, 0) AS wrong, coalesce(c.blank, 0) AS blank,
       coalesce(c.cancelled, 0) AS cancelled, coalesce(c.exam_ids, '[]') AS exam_ids
     FROM topics t JOIN subjects s ON s.id = t.subject_id
-    LEFT JOIN counts c ON c.topic_id = t.id
-    WHERE s.id IN (${subjectIds}) ORDER BY t.subject_id, t.name
+    LEFT JOIN counts c ON c.effective_topic_id = t.id
+    WHERE s.id IN (${subjectIds}) AND ${visibleTopic} ORDER BY t.subject_id, t.name
   `).all(limit).map(row => ({ ...row, needs_review: row.needs_review === 1, exam_ids: JSON.parse(row.exam_ids as string) as unknown }));
   return { exam_total: examTotal, exams, subjects, groups, topics };
 }
@@ -68,7 +76,8 @@ export function readTopicBreakdown(db: DatabaseSync, topicId: string | null, exa
   return readTransaction(db, () => {
     const topic = db.prepare(`
       SELECT t.id, t.name, t.subject_id, t.group_id, t.needs_review, g.name AS group_name
-      FROM topics t LEFT JOIN topic_groups g ON g.id = t.group_id WHERE t.id = ? AND t.subject_id IN (${subjectIds})
+      FROM topics t LEFT JOIN topic_groups g ON g.id = t.group_id
+      WHERE t.id = ? AND t.subject_id IN (${subjectIds}) AND ${visibleTopic}
     `).get(id);
     if (!topic) return parseTopicBreakdown({ topic: null, exams: [] });
     const exams = db.prepare(`
@@ -77,9 +86,9 @@ export function readTopicBreakdown(db: DatabaseSync, topicId: string | null, exa
           'question_number', q.question_number, 'subject_id', q.subject_id,
           'correct_answer', q.correct_answer, 'selected_answer', nullif(trim(q.selected_answer), ''),
           'solution_url', q.solution_url
-        ) ORDER BY q.question_number) AS questions
+        ) ORDER BY q.question_number, q.subject_id) AS questions
       FROM (${selectedExams}) e JOIN exam_questions q ON q.exam_id = e.id
-      WHERE q.topic_id = ?
+      WHERE coalesce(q.reviewed_topic_id, q.topic_id) = ?
       GROUP BY e.id ORDER BY e.exam_date, e.id
     `).all(limit, id).map(row => ({ ...row, questions: JSON.parse(row.questions as string) as unknown }));
     return parseTopicBreakdown({ topic: topic ? { ...topic, needs_review: topic.needs_review === 1 } : null, exams });

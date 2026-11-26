@@ -120,10 +120,11 @@ export function readExamDetail(db: DatabaseSync, examId: string, scope?: AytScop
       : db.prepare("SELECT scope, rank, participant_count FROM exam_rankings WHERE exam_id = ? ORDER BY scope").all(id)) as Ranking[];
     const questions = db.prepare(`
       SELECT q.id, q.subject_id, q.question_number, q.correct_answer, q.selected_answer, q.solution_url,
-             t.name AS topic_name, t.needs_review
-      FROM exam_questions q JOIN topics t ON t.id = q.topic_id JOIN subjects s ON s.id = q.subject_id
+             t.name AS topic_name, t.subject_id AS topic_subject_id, t.needs_review
+      FROM exam_questions q JOIN topics t ON t.id = coalesce(q.reviewed_topic_id, q.topic_id)
+      JOIN subjects s ON s.id = q.subject_id
       WHERE q.exam_id = ? ORDER BY s.display_order, q.subject_id, q.question_number
-    `).all(id) as (Omit<DetailQuestion, "topic"> & { topic_name: string; needs_review: number })[];
+    `).all(id) as (Omit<DetailQuestion, "topic"> & { topic_name: string; topic_subject_id: string; needs_review: number })[];
 
     const visible = results.filter(r => !subjectIds || subjectIds.has(r.subject_id));
     if (trackRow) {
@@ -144,8 +145,13 @@ export function readExamDetail(db: DatabaseSync, examId: string, scope?: AytScop
         ...result, subject: { id: result.subject_id, name: subject_name, parent_id, display_order },
       })),
       exam_rankings: rankings.map(ranking => ({ ...ranking })),
-      exam_questions: questions.filter(q => !subjectIds || subjectIds.has(q.subject_id)).map(({ topic_name, needs_review, ...question }) => ({
-        ...question, topic: { name: topic_name, needs_review: needs_review === 1 },
+      exam_questions: questions.filter(q => !subjectIds || subjectIds.has(q.subject_id)).map(({ topic_name, topic_subject_id, needs_review, ...question }) => ({
+        ...question,
+        topic: {
+          name: topic_name,
+          needs_review: needs_review === 1,
+          ...(topic_subject_id !== question.subject_id ? { subject_id: topic_subject_id } : {}),
+        },
       })),
     };
   });

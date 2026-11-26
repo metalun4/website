@@ -4,8 +4,9 @@ import { openDatabase, transaction } from "../src/lib/db/connection";
 import { importAytExam, previewExamImport, writeExamReport } from "../src/lib/db/exam-import";
 import { AYT_SUBJECTS, AYT_TRACK_SECTIONS, type AytTrack, type ParsedExam, type ParsedQuestion, type Ranking } from "../src/lib/exam-import/types";
 import { listAytExams, readExamDetail, readTytExamDetail } from "../src/lib/db/exams";
-import { readTopicAnalysis, readTopicBreakdown } from "../src/lib/db/topic-analysis";
+import { readTopicAnalysis, readTopicBreakdown, readTopicCatalog } from "../src/lib/db/topic-analysis";
 import { readStudyAnalysis, readStudyCatalog } from "../src/lib/db/topic-study";
+import { normalizeTopic } from "../src/lib/exam-import/normalize";
 import { answerCounts } from "../src/lib/exam-import/validate";
 
 const ranks = (rank: number): Ranking[] => (["general", "institution", "branch", "class"] as const)
@@ -139,4 +140,92 @@ test("dashboard, drilldown and study queries consistently select the track and s
     }
   }
   assert.ok(readStudyCatalog(db).groups.every(group => group.completedOn === null));
+});
+
+test("reviewed AYT questions use their individual curriculum topics across both tracks", t => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const printedMath = "Ortak örnek etiketi…";
+  const printedGeometry = "Geometri örneği…";
+  const source = report(["SAY", "EA"], "2026-11-11");
+  const unrelated = report(["SAY", "EA"], "2026-11-12");
+  for (const fixture of [source, unrelated]) {
+    const geometry = fixture.questions.find(q => q.subject_id === "ayt_geometry" && q.question_number === 28)!;
+    geometry.topic_label = printedGeometry;
+    geometry.solution_url = "https://example.com/fixture/28";
+  }
+  for (const q of source.questions.filter(q => q.subject_id === "ayt_math" && [3, 8].includes(q.question_number))) q.topic_label = printedMath;
+  const examId = writeAyt(db, source).exam_id!;
+  const unrelatedId = writeAyt(db, unrelated).exam_id!;
+  assert.ok(previewExamImport(db, source).unassigned_labels.some(q => q.topic_label === printedMath));
+  const before = { say: readExamDetail(db, examId, "say")!, ea: readExamDetail(db, examId, "ea")! };
+  const unrelatedBefore = readExamDetail(db, unrelatedId, "say");
+  const sourceQuestion = db.prepare(`
+    SELECT id, exam_id, subject_id, question_number, topic_id, source_topic_label, correct_answer, selected_answer, solution_url
+    FROM exam_questions WHERE exam_id = ? AND subject_id = ? AND question_number = ?
+  `);
+  const originals = [sourceQuestion.get(examId, "ayt_math", 3)!, sourceQuestion.get(examId, "ayt_math", 8)!, sourceQuestion.get(examId, "ayt_geometry", 28)!];
+  assert.equal(originals[0].topic_id, originals[1].topic_id, "Both printed math labels start at the same imported topic");
+  const catalogBefore = readTopicCatalog(db, "say");
+
+  function createTopic(subject: string, name: string) {
+    const group = db.prepare("SELECT id FROM topic_groups WHERE subject_id = ? AND normalized_name = ?").get(subject, normalizeTopic(name));
+    assert.ok(group);
+    const topic = db.prepare(`
+      INSERT INTO topics (subject_id, name, normalized_name, group_id) VALUES (?, ?, ?, ?) RETURNING id
+    `).get(subject, name, normalizeTopic(name), group.id);
+    return { name, id: topic!.id as string, groupId: group.id as string };
+  }
+  const destinations = [createTopic("ayt_math", "Fonksiyonlar"), createTopic("ayt_math", "Polinomlar"), createTopic("ayt_math", "Trigonometri")];
+  const forbidden = createTopic("ayt_physics", "Vektörler");
+  const review = db.prepare("UPDATE exam_questions SET reviewed_topic_id = ? WHERE id = ?");
+  assert.throws(() => review.run(forbidden.id, originals[2].id), /REVIEWED_TOPIC_SUBJECT_MISMATCH/);
+  review.run(destinations[0].id, originals[0].id);
+  assert.ok(previewExamImport(db, source).unassigned_labels.some(q => q.topic_label === printedMath), "The remaining occurrence still needs a group");
+  review.run(destinations[1].id, originals[1].id);
+  review.run(destinations[2].id, originals[2].id);
+  assert.equal(db.prepare("PRAGMA foreign_key_check").get(), undefined);
+
+  const catalog = readTopicCatalog(db, "say");
+  assert.deepEqual(catalog.groups, catalogBefore.groups);
+  assert.deepEqual(catalog.aliases, catalogBefore.aliases);
+  assert.equal(catalog.topics.some(topic => topic.id === originals[0].topic_id), false, "Fully reviewed raw label leaves the admin catalog");
+  assert.equal(readTopicBreakdown(db, originals[0].topic_id as string, null, "say").topic, null);
+  assert.equal(catalog.topics.find(topic => topic.id === originals[2].topic_id)?.counts.valid, 1, "Unrelated use still appears in the admin catalog");
+
+  db.prepare("INSERT INTO topic_group_study (group_id, completed_on) VALUES (?, '2026-10-01')").run(destinations[2].groupId);
+  for (const scope of ["say", "ea"] as const) {
+    const detail = readExamDetail(db, examId, scope)!;
+    assert.deepEqual({ ...detail, exam_questions: [] }, { ...before[scope], exam_questions: [] }, "Review preserves scores, counts, and rankings");
+    assert.equal(detail.exam_questions.length, 80);
+    const analysis = readTopicAnalysis(db, null, scope);
+    for (const [index, q] of originals.entries()) {
+      const { id, name, groupId } = destinations[index];
+      const shown = detail.exam_questions.find(question => question.id === q.id)!;
+      const original = before[scope].exam_questions.find(question => question.id === q.id)!;
+      const reviewedSubject = q.subject_id === "ayt_geometry" ? { subject_id: "ayt_math" } : {};
+      assert.deepEqual(shown, { ...original, topic: { name, needs_review: false, ...reviewedSubject } });
+      assert.deepEqual(sourceQuestion.get(examId, q.subject_id, q.question_number), q);
+      assert.equal(analysis.topics.find(topic => topic.id === id)?.counts.valid, 1);
+      const breakdown = readTopicBreakdown(db, id, null, scope);
+      assert.equal(breakdown.topic?.groupId, groupId);
+      assert.deepEqual(breakdown.exams[0]?.questions.map(question => [question.subjectId, question.questionNumber, question.solutionUrl]), [[q.subject_id, q.question_number, q.solution_url]]);
+    }
+    const study = readStudyAnalysis(db, examId, true, scope);
+    assert.equal(study.status, "available");
+    assert.equal(study.questions?.length, 80);
+    assert.deepEqual(study.questions?.find(q => q.id === originals[2].id), {
+      id: originals[2].id, bucket: "post_study", groupId: destinations[2].groupId, groupName: destinations[2].name, completedOn: "2026-10-01",
+    });
+  }
+  assert.deepEqual(readExamDetail(db, unrelatedId, "say"), unrelatedBefore);
+  assert.ok(previewExamImport(db, unrelated).unassigned_labels.some(q => q.topic_label === printedGeometry));
+  const duplicate = previewExamImport(db, source);
+  assert.equal(duplicate.status, "duplicate");
+  assert.ok(![...duplicate.review_labels, ...duplicate.unassigned_labels].some(q => [printedMath, printedGeometry].includes(q.topic_label)));
+  const replay = writeAyt(db, source);
+  assert.equal(replay.status, "duplicate");
+  assert.equal(replay.exam_id, examId);
+  assert.ok(![...replay.review_topics, ...replay.unassigned_topics!].some(topic => [printedMath, printedGeometry].includes(topic.name)));
+  assert.equal(db.prepare("SELECT count(*) AS count FROM exams").get()?.count, 2);
 });

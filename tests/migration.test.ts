@@ -86,7 +86,19 @@ function databaseOperation(operation: "backup" | "restore", source: string, targ
   });
 }
 
+function removeReviewedQuestionSchema(db: DatabaseSync) {
+  db.exec(`
+    DROP TRIGGER question_reviewed_topic_insert_check;
+    DROP TRIGGER question_reviewed_topic_update_check;
+    DROP TRIGGER topic_reviewed_subject_update_check;
+    DROP INDEX exam_questions_reviewed_topic_idx;
+    DROP INDEX exam_questions_effective_topic_idx;
+    ALTER TABLE exam_questions DROP COLUMN reviewed_topic_id;
+  `);
+}
+
 function removeAytSchema(db: DatabaseSync) {
+  removeReviewedQuestionSchema(db);
   db.exec(`
     DROP TRIGGER ayt_exam_track_update_check;
     DROP TABLE ayt_exam_rankings;
@@ -100,7 +112,12 @@ function priorAppRows(db: DatabaseSync, tableNames: string[]) {
     const filter = table === "subjects" ? "WHERE exam_type = 'TYT'"
       : table === "topic_groups" || table === "topic_aliases" ? "WHERE subject_id IN (SELECT id FROM subjects WHERE exam_type = 'TYT')"
         : "";
-    return db.prepare(`SELECT * FROM ${table} ${filter} ORDER BY rowid`).all();
+    const rows = db.prepare(`SELECT * FROM ${table} ${filter} ORDER BY rowid`).all();
+    if (table !== "exam_questions") return rows;
+    return rows.map(({ reviewed_topic_id, ...row }) => {
+      assert.equal(reviewed_topic_id ?? null, null);
+      return row;
+    });
   });
 }
 
@@ -302,5 +319,26 @@ test("SQLite upgrades version three without changing existing study group IDs or
         assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
       } finally { upgraded.close(); }
     }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("SQLite upgrades version four without changing imported question records", () => {
+  const directory = mkdtempSync(join(tmpdir(), "website-reviewed-topics-"));
+  try {
+    const target = join(directory, "version-four.sqlite");
+    const snapshot = createFixture(target);
+    const legacy = openDatabase(target);
+    try {
+      removeReviewedQuestionSchema(legacy);
+      legacy.exec("PRAGMA user_version = 4");
+    } finally { legacy.close(); }
+
+    const upgraded = openDatabase(target);
+    try {
+      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
+      const questions = upgraded.prepare("SELECT * FROM exam_questions ORDER BY question_number").all();
+      assert.deepEqual(questions.map(question => ({ ...question })), snapshot.tables.exam_questions.map(question => ({ ...question, reviewed_topic_id: null })));
+      assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
+    } finally { upgraded.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

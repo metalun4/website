@@ -110,16 +110,23 @@ export function previewExamImport(db: DatabaseSync, report: ParsedExam) {
   return readTransaction(db, () => {
     const match = findDuplicate(db, report);
     const labels = resolveLabels(db, report.questions, "printed");
+    const reviewed = match.status === "duplicate" ? db.prepare(`
+      SELECT q.subject_id AS printed_subject, q.question_number, t.*
+      FROM exam_questions q JOIN topics t ON t.id = q.reviewed_topic_id WHERE q.exam_id = ?
+    `).all(match.exam_id) as (TopicRecord & { printed_subject: string; question_number: number })[] : [];
+    const reviews = new Map(reviewed.map(t => [`${t.printed_subject}:${t.question_number}`, t]));
     const topics = new Map<string, Topic>();
     const reviewLabels = new Map<string, PrintedLabel>();
     const unassignedLabels = new Map<string, PrintedLabel>();
-    for (const { subject_id, topic_label } of report.questions) {
+    for (const { subject_id, topic_label, question_number } of report.questions) {
       const printed = { subject_id, topic_label };
       const resolved = labels.get(labelKey(printed))!;
+      const review = reviews.get(`${subject_id}:${question_number}`);
+      const topic = review ?? resolved.topic;
       const printedKey = `${subject_id}\u0000${topic_label}`;
-      if (resolved.topic) topics.set(resolved.topic.id, toTopic(resolved.topic));
-      if (resolved.review) reviewLabels.set(printedKey, printed);
-      if (!resolved.group) unassignedLabels.set(printedKey, printed);
+      if (topic) topics.set(topic.id, toTopic(topic));
+      if (review ? review.needs_review : resolved.review) reviewLabels.set(printedKey, printed);
+      if (!(review ? review.group_id : resolved.group)) unassignedLabels.set(printedKey, printed);
     }
     return { ...match, topics: [...topics.values()], review_labels: [...reviewLabels.values()], unassigned_labels: [...unassignedLabels.values()] };
   });
@@ -133,7 +140,7 @@ export function previewTytImport(db: DatabaseSync, report: ParsedExam) {
 function importResult(db: DatabaseSync, status: ImportResult["status"], examId: string): ImportResult {
   const topics = db.prepare(`
     SELECT DISTINCT t.id, t.subject_id, t.name, t.normalized_name, t.needs_review, t.group_id
-    FROM topics t JOIN exam_questions q ON q.topic_id = t.id
+    FROM topics t JOIN exam_questions q ON coalesce(q.reviewed_topic_id, q.topic_id) = t.id
     WHERE q.exam_id = ? ORDER BY t.subject_id, t.normalized_name
   `).all(examId) as TopicRecord[];
   return {

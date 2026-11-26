@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, timestampParts } from "../exam-import/normalize";
 import { seedAytCurriculum, seedCurriculum } from "./seed";
 
-const migrations = ["001-app.sql", "002-auth.sql", "003-coach-context.sql", "004-ayt.sql"];
+const migrations = ["001-app.sql", "002-auth.sql", "003-coach-context.sql", "004-ayt.sql", "005-reviewed-question-topics.sql"];
 export const SCHEMA_VERSION = migrations.length;
 const applicationId = 0x594b5332; // YKS2
 const examTables = [
@@ -78,7 +78,10 @@ function verifySchema(db: DatabaseSync, allowEmpty: boolean) {
         ...(version >= 3 ? coachContextTables : []),
         ...(version >= 4 ? aytTables : []),
       ];
-      if (required.every(table => tables.has(table))) return version;
+      const hasReviewedTopic = version < 5 || db.prepare(`
+        SELECT 1 FROM pragma_table_info('exam_questions') WHERE name = 'reviewed_topic_id'
+      `).get() !== undefined;
+      if (hasReviewedTopic && required.every(table => tables.has(table))) return version;
     }
     throw new Error("File is not a website SQLite database.");
   });

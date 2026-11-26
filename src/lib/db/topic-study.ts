@@ -65,7 +65,7 @@ export function readStudyAnalysis(db: DatabaseSync, examId: string | null, inclu
           ELSE 'post_study'
         END AS bucket
       FROM exam e JOIN exam_questions q ON q.exam_id = e.id AND q.subject_id IN (${subjectIds})
-      JOIN topics t ON t.id = q.topic_id
+      JOIN topics t ON t.id = coalesce(q.reviewed_topic_id, q.topic_id)
       LEFT JOIN topic_groups g ON g.id = t.group_id
       LEFT JOIN topic_group_study study ON study.group_id = g.id
     ), question_intervals(subject_id, first_number, last_number) AS (
