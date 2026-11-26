@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { calculateExam, subjectParts, type Exam } from "@/app/yks27/tyt/data";
+import { HEATMAP_BINS, heatmapLevel, heatmapRows, lastAverage, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
+
+test("lastAverage averages the last three finite values and skips gaps", () => {
+  assert.equal(lastAverage([]), null);
+  assert.equal(lastAverage([null, null]), null);
+  assert.equal(lastAverage([1, 2, 3, 4]), 3);
+  assert.equal(lastAverage([10, null, 20, null, 30]), 20);
+  assert.equal(lastAverage([10, null, 20, Number.NaN, 30, null]), 20);
+  assert.equal(lastAverage([1, 2, 3, 4], 2), 3.5);
+});
+
+test("lastAverage with fewer than the window averages what exists", () => {
+  assert.equal(lastAverage([8]), 8);
+  assert.equal(lastAverage([null, 4, null, 6]), 5);
+  assert.equal(lastAverage([null, 4]), 4);
+});
+
+test("heatmapLevel boundaries follow the bins", () => {
+  assert.deepEqual(HEATMAP_BINS, [0.2, 0.4, 0.6, 0.8]);
+  assert.equal(heatmapLevel(null), null);
+  assert.equal(heatmapLevel(-0.5), 0);
+  assert.equal(heatmapLevel(0), 0);
+  assert.equal(heatmapLevel(0.1999), 0);
+  assert.equal(heatmapLevel(0.2), 1);
+  assert.equal(heatmapLevel(0.4), 2);
+  assert.equal(heatmapLevel(0.6), 3);
+  assert.equal(heatmapLevel(0.8), 4);
+  assert.equal(heatmapLevel(1), 4);
+});
+
+function heatmapExam(id: string, nets: Record<string, number | null>): HeatmapExam {
+  return { id, parts: subjectParts.map(part => ({ id: part.id, net: nets[part.id] ?? null })) };
+}
+
+test("heatmapRows computes ratio, level and the recent average from recentFrom", () => {
+  const exams = [
+    heatmapExam("e1", { tyt_turkish: 40, tyt_math: null }),
+    heatmapExam("e2", { tyt_turkish: 8, tyt_math: 6 }),
+  ];
+  const history = [
+    heatmapExam("h1", { tyt_turkish: 4 }),
+    heatmapExam("h2", { tyt_turkish: 8 }),
+    heatmapExam("h3", { tyt_turkish: 12 }),
+    ...exams,
+  ];
+  const rows = heatmapRows(exams, history);
+  assert.equal(rows.length, subjectParts.length);
+  assert.deepEqual(rows.map(row => row.id), subjectParts.map(part => part.id));
+
+  const turkish = rows[0];
+  assert.equal(turkish.label, "Türkçe");
+  assert.equal(turkish.questions, 40);
+  assert.deepEqual(turkish.cells, [
+    { examId: "e1", net: 40, ratio: 1, level: 4 },
+    { examId: "e2", net: 8, ratio: 0.2, level: 1 },
+  ]);
+  // recent uses the last three of the full history (h3, e1, e2), not only the two visible exams
+  assert.equal(turkish.recent, (12 + 40 + 8) / 3);
+
+  const math = rows[1];
+  assert.deepEqual(math.cells[0], { examId: "e1", net: null, ratio: null, level: null });
+  assert.deepEqual(math.cells[1], { examId: "e2", net: 6, ratio: 0.2, level: 1 });
+  assert.equal(math.recent, 6);
+});
+
+test("heatmapRows defaults recentFrom to the given exams and keeps negative ratios at level 0", () => {
+  const exams = [heatmapExam("a", { tyt_physics: -1 }), heatmapExam("b", { tyt_physics: 4 })];
+  const physics = heatmapRows(exams).find(row => row.id === "tyt_physics")!;
+  assert.equal(physics.cells[0].level, 0);
+  assert.equal(physics.cells[0].ratio, -1 / 7);
+  assert.equal(physics.recent, 1.5);
+  const empty = heatmapRows([]).find(row => row.id === "tyt_physics")!;
+  assert.deepEqual(empty.cells, []);
+  assert.equal(empty.recent, null);
+});
+
+function exam(parts?: Exam["parts"]): Exam {
+  return {
+    date: "2026-10-02", name: "Example", rank: null, participants: null, average_net: null,
+    subjects: [
+      { correct: 30, incorrect: 6, average: 27.8 },
+      { correct: 17, incorrect: 3, average: 13.17 },
+      { correct: 7, incorrect: 0, average: 14.21 },
+      { correct: 4, incorrect: 2, average: 5.36 },
+    ],
+    ...(parts === undefined ? {} : { parts }),
+  };
+}
+
+test("calculateExam returns every sub-subject part with net and empty answers", () => {
+  const calculated = calculateExam(exam([
+    { id: "tyt_turkish", correct: 30, incorrect: 6, average: 27.8 },
+    { id: "tyt_geometry", correct: 4, incorrect: 2, average: 3.1 },
+    { id: "tyt_religion", correct: null, incorrect: null, average: null },
+  ]));
+  assert.equal(calculated.parts.length, subjectParts.length);
+  const turkish = calculated.parts[0];
+  assert.deepEqual(turkish, {
+    id: "tyt_turkish", label: "Türkçe", section: "turkce", questions: 40,
+    correct: 30, incorrect: 6, average: 27.8, net: 30 - 6 * 0.25, empty: 4,
+  });
+  const geometry = calculated.parts.find(part => part.id === "tyt_geometry")!;
+  assert.equal(geometry.section, "matematik");
+  assert.equal(geometry.net, 4 - 2 * 0.25);
+  assert.equal(geometry.empty, 4);
+  const math = calculated.parts.find(part => part.id === "tyt_math")!;
+  assert.deepEqual(
+    { correct: math.correct, incorrect: math.incorrect, average: math.average, net: math.net, empty: math.empty },
+    { correct: null, incorrect: null, average: null, net: null, empty: null },
+  );
+  const religion = calculated.parts.find(part => part.id === "tyt_religion")!;
+  assert.equal(religion.net, null);
+  assert.equal(religion.empty, null);
+});
+
+test("calculateExam without parts returns all-null parts and keeps existing fields", () => {
+  const withoutParts = calculateExam(exam());
+  assert.equal(withoutParts.parts.length, subjectParts.length);
+  for (const part of withoutParts.parts) {
+    assert.equal(part.correct, null);
+    assert.equal(part.incorrect, null);
+    assert.equal(part.average, null);
+    assert.equal(part.net, null);
+    assert.equal(part.empty, null);
+  }
+  assert.equal(withoutParts.net, 30 - 6 * 0.25 + 17 - 3 * 0.25 + 7 + 4 - 2 * 0.25);
+  assert.equal(withoutParts.subjects.length, 4);
+  assert.equal(withoutParts.average, null);
+});

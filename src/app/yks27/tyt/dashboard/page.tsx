@@ -10,6 +10,7 @@ import { AdvancedAnalytics, type AnalyticsExam } from "../analytics";
 import Chart from "../chart";
 import { dateLabel, difference, calculateExam, movingAverage3, number, subjects, visibleSlice } from "../data";
 import { StudyDashboardSummary } from "./study-summary";
+import { SubjectHeatmap } from "./subject-heatmap";
 
 export const metadata: Metadata = {
   title: "TYT Gelişim Paneli | YKS 2027",
@@ -90,6 +91,7 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
     </header>
     <StudyDashboardSummary analysis={studyAnalysis} examId={latest.id} />
     <SummaryCards latest={latest} previous={previous} />
+    <SubjectHeatmap exams={exams} all={all} />
     <div className="w-full min-w-0">
       <Comparisons latest={latest} first={all[0]} />
       <section aria-labelledby="trend-heading" className="mb-7">

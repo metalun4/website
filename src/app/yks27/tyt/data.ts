@@ -7,7 +7,22 @@ export const subjects = [
   { key: "fen", label: "Fen", color: "var(--chart-quaternary)", questions: 20 },
 ] as const;
 
+/** Direct sub-subject results, in display order. `section` is the key of the 4-section `subjects` entry it belongs to. */
+export const subjectParts = [
+  { id: "tyt_turkish", label: "Türkçe", questions: 40, section: "turkce" },
+  { id: "tyt_math", label: "Matematik", questions: 30, section: "matematik" },
+  { id: "tyt_geometry", label: "Geometri", questions: 10, section: "matematik" },
+  { id: "tyt_physics", label: "Fizik", questions: 7, section: "fen" },
+  { id: "tyt_chemistry", label: "Kimya", questions: 7, section: "fen" },
+  { id: "tyt_biology", label: "Biyoloji", questions: 6, section: "fen" },
+  { id: "tyt_history", label: "Tarih", questions: 5, section: "sosyal" },
+  { id: "tyt_geography", label: "Coğrafya", questions: 5, section: "sosyal" },
+  { id: "tyt_philosophy", label: "Felsefe", questions: 5, section: "sosyal" },
+  { id: "tyt_religion", label: "Din Kültürü", questions: 5, section: "sosyal" },
+] as const;
+
 type SubjectResult = { average: number | null; correct: number | null; incorrect: number | null };
+export type ExamPart = { id: string; correct: number | null; incorrect: number | null; average: number | null };
 export type Exam = {
   score?: number | null;
   date: string;
@@ -16,6 +31,7 @@ export type Exam = {
   participants: number | null;
   average_net: number | null;
   subjects: SubjectResult[];
+  parts?: ExamPart[];
 };
 
 export function answerTotals(correct: number | null, incorrect: number | null, questions: number) {
@@ -55,6 +71,21 @@ export function calculateExam(exam: Exam) {
   const correct = sum(exam.subjects.map(s => s.correct));
   const incorrect = sum(exam.subjects.map(s => s.incorrect));
   const ranking = ratio(exam.rank, exam.participants);
+  const parts = subjectParts.map(part => {
+    const input = exam.parts?.find(p => p.id === part.id);
+    const partCorrect = input?.correct ?? null;
+    const partIncorrect = input?.incorrect ?? null;
+    return {
+      id: part.id,
+      label: part.label,
+      section: part.section,
+      questions: part.questions,
+      correct: partCorrect,
+      incorrect: partIncorrect,
+      average: input?.average ?? null,
+      ...answerTotals(partCorrect, partIncorrect, part.questions),
+    };
+  });
   return {
     ...exam, net, empty, correct, incorrect, average,
     outperformed: ranking === null ? null : (1 - ranking) * 100,
@@ -69,6 +100,7 @@ export function calculateExam(exam: Exam) {
       accuracy: percent(accuracy(s.correct, s.incorrect)),
       dps: dps(s.correct, s.incorrect, subjects[i].questions),
     })),
+    parts,
   };
 }
 

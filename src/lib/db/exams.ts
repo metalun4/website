@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Exam } from "../../app/yks27/tyt/data";
+import { subjectParts, type Exam } from "../../app/yks27/tyt/data";
 import { isExamId, type DetailQuestion, type ExamDetail } from "../exam-detail";
 import type { Ranking, SubjectResult } from "../exam-import/types";
 import { readTransaction } from "./connection";
@@ -7,6 +7,7 @@ import { readTransaction } from "./connection";
 export type StoredExam = Exam & { id: string };
 
 const sections = ["tyt_turkish", "tyt_social", "tyt_math", "tyt_science"];
+const partIds = subjectParts.map(part => part.id);
 
 export function listTytExams(db: DatabaseSync): StoredExam[] {
   return readTransaction(db, () => {
@@ -15,7 +16,7 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
       FROM exams e LEFT JOIN exam_rankings g ON g.exam_id = e.id AND g.scope = 'general'
       WHERE e.exam_type = 'TYT'
       ORDER BY e.exam_date, e.id
-    `).all() as Omit<StoredExam, "subjects">[];
+    `).all() as Omit<StoredExam, "subjects" | "parts">[];
     const results = db.prepare(`
       SELECT r.exam_id, r.subject_id, r.correct_count AS correct, r.wrong_count AS incorrect, r.average_net AS average
       FROM exam_subject_results r JOIN exams e ON e.id = r.exam_id
@@ -25,11 +26,21 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
       )
     `).all() as (StoredExam["subjects"][number] & { exam_id: string; subject_id: string })[];
     const bySubject = new Map(results.map(result => [`${result.exam_id}:${result.subject_id}`, result]));
+    const parts = db.prepare(`
+      SELECT r.exam_id, r.subject_id, r.correct_count AS correct, r.wrong_count AS incorrect, r.average_net AS average
+      FROM exam_subject_results r JOIN exams e ON e.id = r.exam_id
+      WHERE e.exam_type = 'TYT' AND r.result_scope = 'direct' AND r.subject_id IN (${partIds.map(() => "?").join(", ")})
+    `).all(...partIds) as ({ exam_id: string; subject_id: string } & StoredExam["subjects"][number])[];
+    const byPart = new Map(parts.map(part => [`${part.exam_id}:${part.subject_id}`, part]));
     return exams.map(exam => ({
       ...exam,
       subjects: sections.map(subjectId => {
         const result = bySubject.get(`${exam.id}:${subjectId}`);
         return { correct: result?.correct ?? null, incorrect: result?.incorrect ?? null, average: result?.average ?? null };
+      }),
+      parts: partIds.map(partId => {
+        const part = byPart.get(`${exam.id}:${partId}`);
+        return { id: partId, correct: part?.correct ?? null, incorrect: part?.incorrect ?? null, average: part?.average ?? null };
       }),
     }));
   });
