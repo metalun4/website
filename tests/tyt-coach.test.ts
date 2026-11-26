@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { calculateExam, subjectParts, type Exam } from "@/app/yks27/tyt/data";
-import { HEATMAP_BINS, heatmapLevel, heatmapRows, lastAverage, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
+import { HEATMAP_BINS, heatmapLevel, heatmapRows, lastAverage, lostNet, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
 
 test("lastAverage averages the last three finite values and skips gaps", () => {
   assert.equal(lastAverage([]), null);
@@ -129,4 +129,59 @@ test("calculateExam without parts returns all-null parts and keeps existing fiel
   assert.equal(withoutParts.net, 30 - 6 * 0.25 + 17 - 3 * 0.25 + 7 + 4 - 2 * 0.25);
   assert.equal(withoutParts.subjects.length, 4);
   assert.equal(withoutParts.average, null);
+});
+
+const lostExam = (parts: { id: string; correct: number | null; incorrect: number | null }[]) => ({ parts });
+
+test("lostNet splits lost net into blank and wrong parts that sum to questions minus net", () => {
+  const rows = lostNet([lostExam([{ id: "tyt_math", correct: 20, incorrect: 4 }])]);
+  const math = rows.find(row => row.id === "tyt_math")!;
+  const net = 20 - 4 * 0.25;
+  assert.equal(math.questions, 30);
+  assert.equal(math.exams, 1);
+  assert.equal(math.fromBlank, 6);
+  assert.equal(math.fromWrong, 5);
+  assert.equal(math.fromBlank! + math.fromWrong!, math.questions - net);
+  assert.equal(math.lost, math.questions - net);
+});
+
+test("lostNet means skip exams with null counts and count only usable exams", () => {
+  const rows = lostNet([
+    lostExam([{ id: "tyt_math", correct: 20, incorrect: 4 }]),
+    lostExam([{ id: "tyt_math", correct: 10, incorrect: 10 }]),
+    lostExam([{ id: "tyt_math", correct: null, incorrect: null }]),
+    lostExam([{ id: "tyt_math", correct: 12, incorrect: null }]),
+    lostExam([]),
+  ]);
+  const math = rows.find(row => row.id === "tyt_math")!;
+  assert.equal(math.exams, 2);
+  assert.equal(math.fromBlank, (6 + 10) / 2);
+  assert.equal(math.fromWrong, (5 + 12.5) / 2);
+  assert.equal(math.lost, (11 + 22.5) / 2);
+  const geometry = rows.find(row => row.id === "tyt_geometry")!;
+  assert.deepEqual([geometry.exams, geometry.lost, geometry.fromBlank, geometry.fromWrong], [0, null, null, null]);
+});
+
+test("lostNet sorts by lost net descending, nulls last, ties in subjectParts order", () => {
+  const rows = lostNet([lostExam([
+    { id: "tyt_turkish", correct: 10, incorrect: 0 },
+    { id: "tyt_physics", correct: 0, incorrect: 7 },
+    { id: "tyt_history", correct: 0, incorrect: 0 },
+    { id: "tyt_philosophy", correct: 0, incorrect: 0 },
+  ])]);
+  assert.deepEqual(rows.slice(0, 4).map(row => row.id), ["tyt_turkish", "tyt_physics", "tyt_history", "tyt_philosophy"]);
+  assert.equal(rows[0].lost, 30);
+  assert.equal(rows[1].lost, 7 * 1.25);
+  assert.equal(rows[2].lost, 5);
+  assert.equal(rows.length, subjectParts.length);
+  assert.ok(rows.slice(4).every(row => row.lost === null));
+  assert.deepEqual(rows.slice(4).map(row => row.id), subjectParts.map(part => part.id).filter(id => !["tyt_turkish", "tyt_physics", "tyt_history", "tyt_philosophy"].includes(id)));
+});
+
+test("lostNet include predicate filters exams before averaging", () => {
+  const first = lostExam([{ id: "tyt_math", correct: 20, incorrect: 4 }]);
+  const second = lostExam([{ id: "tyt_math", correct: 10, incorrect: 10 }]);
+  assert.deepEqual(lostNet([first, second], exam => exam === second), lostNet([second]));
+  assert.deepEqual(lostNet([first, second]), lostNet([first, second], () => true));
+  assert.equal(lostNet([first, second], () => false).every(row => row.lost === null), true);
 });

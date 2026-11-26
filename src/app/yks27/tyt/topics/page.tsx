@@ -5,7 +5,7 @@ import { SUBJECTS } from "@/lib/exam-import/types";
 import { requireSession } from "@/lib/session";
 import { loadTopicAnalysis, loadTopicBreakdown } from "@/lib/topic-analysis";
 import { buildTopicView, topicSubjectAllowed, type VisibleSection, type VisibleTopic } from "@/lib/topic-view";
-import { MISS_RATE, MIN_EXAMS, MIN_VALID_QUESTIONS, STRONG_RATE, isUuid, readingLabels, topicGroupIds, topicQuery, topicRange, topicSort, type TopicQueryParams } from "@/lib/topic-stats";
+import { MISS_RATE, MIN_EXAMS, MIN_VALID_QUESTIONS, STRONG_RATE, isUuid, lostNetOf, readingLabels, topicGroupIds, topicQuery, topicRange, topicSort, type TopicQueryParams } from "@/lib/topic-stats";
 import { queryValue, type Query } from "@/lib/yks-navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,7 +44,7 @@ function TopicPriority({ topic, hasEnoughObservations, params }: { topic?: Visib
     <div className="min-w-0 flex-1 basis-32 sm:basis-40">
       <h2 id="topic-priority-heading" className="text-xs text-muted">Çalışma önceliği</h2>
       <p className="wrap-anywhere text-base font-semibold">{topic.name}</p>
-      <p className="text-xs text-muted">{topic.metrics.wrong} yanlış · {topic.metrics.blank} boş · {topic.metrics.exams} deneme</p>
+      <p className="text-xs text-muted">{topic.metrics.wrong} yanlış · {topic.metrics.blank} boş · {topic.metrics.exams} deneme · {number(lostNetOf(topic.metrics) ?? 0, 2)} net kayıp</p>
     </div>
     <Button asChild variant="outline">
       <TopicLink id={`konu-oneri-${topic.id}`} params={{ ...params, topic: topic.id, questions: "missed" }}>Soruları incele</TopicLink>

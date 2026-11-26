@@ -67,6 +67,7 @@ export function TopicFilters({ applied, children }: { applied: AppliedFilters; c
           <NativeSelectOption value="performance">Başarıya göre</NativeSelectOption>
           <NativeSelectOption value="questions">Soru sayısı</NativeSelectOption>
           <NativeSelectOption value="name">Ada göre</NativeSelectOption>
+          <NativeSelectOption value="impact">Kaybedilen nete göre</NativeSelectOption>
         </NativeSelect>
       </div>
       <Button type="submit" variant="outline" className="col-start-3 row-start-1 md:col-start-4">Uygula</Button>

@@ -100,7 +100,7 @@ export function combineTopics(topics: readonly CountedTopic[]): TopicMetrics {
   return topicMetrics(counts);
 }
 
-export type TopicSort = "performance" | "questions" | "name";
+export type TopicSort = "performance" | "questions" | "name" | "impact";
 export type TopicRange = "5" | "10" | "all";
 
 export function topicRange(value: string): TopicRange {
@@ -112,7 +112,7 @@ export function examLimitForRange(range: TopicRange): number | null {
 }
 
 export function topicSort(value: string): TopicSort {
-  return value === "questions" || value === "name" ? value : "performance";
+  return value === "questions" || value === "name" || value === "impact" ? value : "performance";
 }
 
 export function isUuid(value: string) {
@@ -126,10 +126,21 @@ function observationOrder(metrics: TopicMetrics) {
   return metrics.valid > 0 ? 1 : 2;
 }
 
+/** Net points lost to blanks and wrong answers: valid - net, which is blank + 1.25 x wrong. Null when net is null. */
+export function lostNetOf(metrics: TopicMetrics): number | null {
+  return metrics.net === null ? null : metrics.valid - metrics.net;
+}
+
 export function compareTopics(sort: TopicSort, left: { name: string; metrics: TopicMetrics }, right: { name: string; metrics: TopicMetrics }) {
   if (sort === "name") return collator.compare(left.name, right.name) || left.name.localeCompare(right.name);
   if (sort === "questions") {
     return right.metrics.valid - left.metrics.valid || right.metrics.cancelled - left.metrics.cancelled || collator.compare(left.name, right.name);
+  }
+  if (sort === "impact") {
+    return observationOrder(left.metrics) - observationOrder(right.metrics)
+      || (lostNetOf(right.metrics) ?? -1) - (lostNetOf(left.metrics) ?? -1)
+      || right.metrics.valid - left.metrics.valid
+      || collator.compare(left.name, right.name);
   }
   return observationOrder(left.metrics) - observationOrder(right.metrics)
     || (left.metrics.success ?? 0) - (right.metrics.success ?? 0)

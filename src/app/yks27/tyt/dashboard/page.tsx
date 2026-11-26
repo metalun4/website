@@ -3,12 +3,16 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { getExams } from "@/lib/exams";
 import { loadStudyAnalysis } from "@/lib/topic-study";
+import { loadTopicAnalysis } from "@/lib/topic-analysis";
+import { lostNetOf, topicRange } from "@/lib/topic-stats";
+import { buildTopicView } from "@/lib/topic-view";
 import { queryValue, type Query } from "@/lib/yks-navigation";
 import { yks26Tyt, yks26TytNet } from "@/lib/yks26-tyt";
 import { LazyDetails } from "../../lazy-details";
 import { AdvancedAnalytics, type AnalyticsExam } from "../analytics";
 import Chart from "../chart";
 import { dateLabel, difference, calculateExam, movingAverage3, number, subjects, visibleSlice } from "../data";
+import { LostNet, type StudyPriority } from "./lost-net";
 import { StudyDashboardSummary } from "./study-summary";
 import { SubjectHeatmap } from "./subject-heatmap";
 
@@ -84,6 +88,24 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
   // SMA-3 uses the full chronological history; the shared range filter only hides exams.
   const trend = visibleSlice(movingAverage3(all.map(exam => exam.net)), range);
   const points = toAnalytics(exams, trend);
+  const studyPriority: StudyPriority | undefined = await loadTopicAnalysis(topicRange(range))
+    .then(analysis => {
+      const subjectNames = new Map(analysis.subjects.map(subject => [subject.id, subject.name]));
+      const view = buildTopicView(analysis, { subjectId: "", query: "", sort: "impact" });
+      return {
+        hasObservations: view.hasEnoughObservations,
+        items: view.impactTop.map(topic => ({
+          id: topic.id,
+          name: topic.name,
+          subjectName: subjectNames.get(topic.subjectId) ?? topic.subjectId,
+          lost: lostNetOf(topic.metrics) ?? 0,
+          wrong: topic.metrics.wrong,
+          blank: topic.metrics.blank,
+          exams: topic.metrics.exams,
+        })),
+      };
+    })
+    .catch(() => undefined);
   return <main className="yks-page"><div className="mx-auto max-w-7xl">
     <header className="mb-5">
       <h1 id="yks-content" tabIndex={-1} className="text-3xl font-semibold tracking-tight">TYT gelişimin</h1>
@@ -91,6 +113,7 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
     </header>
     <StudyDashboardSummary analysis={studyAnalysis} examId={latest.id} />
     <SummaryCards latest={latest} previous={previous} />
+    <LostNet exams={exams} range={topicRange(range)} priority={studyPriority} />
     <SubjectHeatmap exams={exams} all={all} />
     <div className="w-full min-w-0">
       <Comparisons latest={latest} first={all[0]} />

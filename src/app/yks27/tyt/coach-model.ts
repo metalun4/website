@@ -1,5 +1,5 @@
 // Pure coaching calculations for the sub-subject heatmap. No React and no server-only imports.
-import { subjectParts } from "./data";
+import { answerTotals, subjectParts } from "./data";
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -52,5 +52,43 @@ export function heatmapRows(exams: readonly HeatmapExam[], recentFrom: readonly 
       cells,
       recent: lastAverage(recentFrom.map(netOf)),
     };
+  });
+}
+
+export type LostNetPart = { id: string; correct: number | null; incorrect: number | null };
+export type LostNetExam = { parts: readonly LostNetPart[] };
+export type LostNetRow = { id: string; label: string; questions: number; lost: number | null; fromBlank: number | null; fromWrong: number | null; exams: number };
+
+// A wrong answer costs 1 net, plus the 0.25 penalty; a blank costs 1 net.
+const WRONG_LOSS = 1.25;
+
+/**
+ * Mean net lost per exam for each direct sub-subject: blank + 1.25 x wrong, so fromBlank + fromWrong = questions - net.
+ * An exam counts for a part only when its correct and incorrect counts are valid. `include` filters exams first.
+ * Rows are sorted by lost net, largest first; null rows go last and ties keep subjectParts order.
+ */
+export function lostNet<T extends LostNetExam>(exams: readonly T[], include: (exam: T) => boolean = () => true): LostNetRow[] {
+  const rows = subjectParts.map((part): LostNetRow => {
+    let count = 0;
+    let blank = 0;
+    let wrong = 0;
+    for (const exam of exams) {
+      if (!include(exam)) continue;
+      const input = exam.parts.find(p => p.id === part.id);
+      const incorrect = input?.incorrect ?? null;
+      const totals = answerTotals(input?.correct ?? null, incorrect, part.questions);
+      if (totals.empty === null || incorrect === null) continue;
+      count += 1;
+      blank += totals.empty;
+      wrong += WRONG_LOSS * incorrect;
+    }
+    if (!count) return { id: part.id, label: part.label, questions: part.questions, lost: null, fromBlank: null, fromWrong: null, exams: 0 };
+    const fromBlank = blank / count;
+    const fromWrong = wrong / count;
+    return { id: part.id, label: part.label, questions: part.questions, lost: fromBlank + fromWrong, fromBlank, fromWrong, exams: count };
+  });
+  return rows.sort((left, right) => {
+    if (left.lost === null || right.lost === null) return Number(left.lost === null) - Number(right.lost === null);
+    return right.lost - left.lost;
   });
 }

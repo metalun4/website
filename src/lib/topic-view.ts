@@ -1,7 +1,7 @@
 import { normalizeTopic } from "./exam-import/normalize";
 import { SUBJECTS } from "./exam-import/types";
 import {
-  combineTopics, compareTopics, metricsOf, readPerformance,
+  combineTopics, compareTopics, lostNetOf, metricsOf, readPerformance,
   type CountedTopic, type PerformanceReading, type TopicMetrics, type TopicSort,
 } from "./topic-stats";
 
@@ -235,15 +235,12 @@ export function buildTopicView(analysis: TopicAnalysis, options: { subjectId: st
 
   const ranked = visibleTopics.filter(topic => topic.reading !== "empty" && topic.reading !== "insufficient");
   const byName = (left: VisibleTopic, right: VisibleTopic) => compareTopics("name", left, right) || left.id.localeCompare(right.id);
-  let priority: VisibleTopic | undefined;
-  let highestMisses = 0;
-  for (const topic of ranked) {
-    const misses = topic.metrics.wrong + topic.metrics.blank;
-    if (misses > highestMisses || (priority && misses === highestMisses && byName(topic, priority) < 0)) {
-      priority = topic;
-      highestMisses = misses;
-    }
-  }
+  // Study priority: most net lost first, then more wrong plus blank answers, then name.
+  const lossOf = (topic: VisibleTopic) => lostNetOf(topic.metrics) ?? 0;
+  const misses = (topic: VisibleTopic) => topic.metrics.wrong + topic.metrics.blank;
+  const impactOrder = ranked
+    .filter(topic => lossOf(topic) > 0)
+    .sort((left, right) => lossOf(right) - lossOf(left) || misses(right) - misses(left) || byName(left, right));
   return {
     overall: combineTopics(visibleTopics),
     grouped: combineTopics(groupedTopics),
@@ -251,7 +248,8 @@ export function buildTopicView(analysis: TopicAnalysis, options: { subjectId: st
     sections,
     unassigned,
     topics: visibleTopics,
-    priority,
+    priority: impactOrder[0],
+    impactTop: impactOrder.slice(0, 3),
     hasEnoughObservations: ranked.length > 0,
     topWrong: ranked.filter(topic => topic.metrics.wrong > 0).sort((left, right) => right.metrics.wrong - left.metrics.wrong || right.metrics.valid - left.metrics.valid || byName(left, right)).slice(0, 5),
     topBlank: ranked.filter(topic => topic.metrics.blank > 0).sort((left, right) => right.metrics.blank - left.metrics.blank || right.metrics.valid - left.metrics.valid || byName(left, right)).slice(0, 5),
