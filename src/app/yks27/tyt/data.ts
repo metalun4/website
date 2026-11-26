@@ -34,6 +34,10 @@ export type Exam = {
   parts?: ExamPart[];
   /** ÖSYM estimated rankings by year, ascending. Missing for exams imported before the estimates existed. */
   estimates?: { year: number; rank: number }[];
+  /** Coach note for the exam. Missing or null when the exam has none. */
+  note?: string | null;
+  /** True when the exam is left out of the trend averages. Missing or false otherwise. */
+  excluded?: boolean;
 };
 
 export function answerTotals(correct: number | null, incorrect: number | null, questions: number) {

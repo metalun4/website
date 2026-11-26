@@ -9,6 +9,8 @@ import { loadStudyAnalysis } from "@/lib/topic-study";
 import { groupQuestions, groupResults, rankingLabels } from "@/lib/exam-detail";
 import { queryValue, type Query } from "@/lib/yks-navigation";
 import { dateLabel, formatPercent, number } from "../data";
+import { Badge } from "@/components/ui/badge";
+import { AnnotationForm } from "./annotation-form";
 import { QuestionAnalysis } from "./question-analysis";
 import { StudyAnalysisSection } from "./study-analysis";
 
@@ -33,6 +35,15 @@ export default async function ExamPage({ params, searchParams }: { params: Promi
     </header>
     <SummaryStrip label="Deneme özeti" className="yks-report-summary" items={[["Toplam net", number(exam.total_net)], ["Puan", number(exam.score)], ["Ortalama net", number(exam.average_net)]].map(([label,value],i) => ({ label, value, lead: i === 0 }))} />
     <SummaryStrip label="Yanıt dağılımı" items={[["Soru",exam.total_questions],["Doğru",exam.total_correct],["Yanlış",exam.total_wrong],["Boş",exam.total_blank]].map(([label,value]) => ({ label: String(label), value: number(value as number,0), tone: label === "Doğru" ? "correct" : label === "Yanlış" ? "incorrect" : undefined }))} />
+    {current.role === "admin" || exam.note || exam.excluded ? <section id="koc-notu" aria-labelledby="coach-note-heading" className="mb-6 min-w-0 rounded-xl border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="coach-note-heading" className="text-base font-semibold">Koç notu</h2>
+        {exam.excluded ? <Badge variant="secondary">Trendden hariç</Badge> : null}
+      </div>
+      {current.role === "admin"
+        ? <AnnotationForm examId={exam.id} note={exam.note} excluded={exam.excluded} />
+        : exam.note ? <p className="mt-2 text-sm leading-6 break-words whitespace-pre-line">{exam.note}</p> : null}
+    </section> : null}
     <nav aria-label="Rapor bölümleri" className="yks-jump-links mb-6"><a href="#ders-analizi">Ders sonuçları</a><a href="#siralamalar">Sıralamalar</a><a href="#islenen-konularda-kacirilanlar">İşlediğim konularda kaçırdıklarım</a><a href="#konu-analizi">Bu denemenin soruları</a><Link href="/yks27/tyt/topics">Denemeler arası konu başarısı</Link></nav>
     <section id="ders-analizi" aria-labelledby="ders-heading" className="mt-9 scroll-mt-6">
       <h2 id="ders-heading" className="text-xl font-semibold">Ders sonuçları</h2><p className="mt-2 mb-4 text-sm leading-6 text-muted">Doğru, yanlış ve boş sayılarını ders bazında incele. Toplam satırları alt dersleri kapsar.</p>

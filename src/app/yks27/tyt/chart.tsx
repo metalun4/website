@@ -3,15 +3,17 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Table, TableCaption } from "@/components/ui/table";
-import { chartModel, chartValue, seriesPaint, type ChartModel, type ChartExam, type Series } from "./chart-model";
+import { chartModel, chartValue, clipNote, seriesPaint, type ChartModel, type ChartExam, type Series } from "./chart-model";
 import { dateLabel } from "./data";
 
 export type { Series };
 
-const ChartGeometry = memo(function ChartGeometry({ model, onPoint }: {
+const ChartGeometry = memo(function ChartGeometry({ model, exams, onPoint }: {
   model: ChartModel;
+  exams: readonly ChartExam[];
   onPoint: (id: string, event: ReactPointerEvent<SVGRectElement>) => void;
 }) {
+  const byId = new Map(exams.map(exam => [exam.id, exam]));
   return <g>
     <g pointerEvents="none">
       {model.ticks.map(tick => <g key={`${tick.value}`}>
@@ -21,8 +23,13 @@ const ChartGeometry = memo(function ChartGeometry({ model, onPoint }: {
       {model.referenceY !== null ? <line className="stroke-subtle" x1={model.left} x2={model.width - model.right} y1={model.referenceY} y2={model.referenceY} strokeDasharray="6 5" /> : null}
       {model.series.map(item => <g key={item.label}>
         {item.d ? <path d={item.d} fill="none" stroke={item.color} strokeDasharray={item.dash} strokeWidth={item.width} strokeLinejoin="round" strokeLinecap="round" /> : null}
-        {item.points.map(point => <circle className="fill-surface" key={point.examId} cx={point.cx} cy={point.cy} r={item.radius} stroke={item.color} strokeWidth="2.3" />)}
+        {item.points.map(point => {
+          // Excluded exams stay visible but faded and dashed, so the reader sees what the averages skip.
+          const muted = byId.get(point.examId)?.muted === true;
+          return <circle className="fill-surface" key={point.examId} cx={point.cx} cy={point.cy} r={item.radius} stroke={item.color} strokeWidth="2.3" opacity={muted ? 0.35 : undefined} strokeDasharray={muted ? "2.5 2" : undefined} />;
+        })}
       </g>)}
+      {model.columns.map(column => byId.get(column.id)?.note ? <circle key={`${column.id}-note`} className="fill-foreground" cx={column.x} cy={model.top - 6} r={3} /> : null)}
       {model.columns.map(column => column.axisLabel ? <text key={`${column.id}-label`} x={column.x} y={model.height - 12} textAnchor={column.axisAnchor} className="fill-subtle text-[0.6875rem] tabular-nums">{column.axisLabel}</text> : null)}
     </g>
     {model.columns.map(column => <rect key={column.id} className="fill-transparent" x={column.start} y={model.top} width={Math.max(0, column.end - column.start)} height={model.height - model.top} onPointerEnter={event => onPoint(column.id, event)} onPointerDown={event => onPoint(column.id, event)} />)}
@@ -42,7 +49,10 @@ const ChartTable = memo(function ChartTable({ title, exams, series, unit, decima
       <TableCaption className="sr-only">{title}</TableCaption>
       <thead><tr><th scope="col" className="p-2">Deneme</th>{series.map(item => <th scope="col" key={item.label} className="p-2 text-right">{item.label}</th>)}</tr></thead>
       <tbody>{exams.map((exam, index) => <tr key={exam.id} className="border-t border-border">
-        <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span></th>
+        <th scope="row" className="min-w-32 p-2 font-normal"><Link href={`/yks27/tyt/${exam.id}`} prefetch={false} className="yks-action-link block break-words hover:underline">{exam.name}</Link><span className="text-subtle">{dateLabel(exam.date)}</span>
+          {exam.muted ? <span className="block text-subtle">Trendden hariç</span> : null}
+          {exam.note ? <span className="block break-words text-subtle">Not: {clipNote(exam.note)}</span> : null}
+        </th>
         {series.map(item => <td key={item.label} className="p-2 text-right whitespace-nowrap tabular-nums">{chartValue(item.values[index], unit, decimals)}</td>)}
       </tr>)}</tbody>
     </Table>
@@ -71,6 +81,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
   const model = useMemo(() => chartModel({ exams, series, width, unit, domain, reference, invert, decimals }), [exams, series, width, unit, domain, reference, invert, decimals]);
   const active = model.columns.find(column => column.id === activeId) ?? null;
   const activeIndex = active ? model.columns.indexOf(active) : -1;
+  const activeExam = activeIndex >= 0 ? exams[activeIndex] : null;
 
   useLayoutEffect(() => {
     const node = plot.current;
@@ -170,7 +181,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
       className={`relative min-w-0 touch-manipulation rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground [-webkit-tap-highlight-color:transparent] ${series.length > 1 ? "" : "mt-4"}`}
     >
       {exams.length > 0 ? <svg className="block w-full max-w-full overflow-visible" style={{ height: model.height }} viewBox={`0 0 ${model.width} ${model.height}`} aria-hidden="true">
-        <ChartGeometry model={model} onPoint={onPoint} />
+        <ChartGeometry model={model} exams={exams} onPoint={onPoint} />
         {active ? <g pointerEvents="none">
           <line className="stroke-subtle" x1={active.x} x2={active.x} y1={model.top} y2={model.height - model.bottom} />
           {model.series.map(item => {
@@ -183,6 +194,8 @@ export default function Chart({ exams, title, description, series, unit = "", do
         <Link href={`/yks27/tyt/${active.id}`} prefetch={false} tabIndex={-1} className="yks-action-link pointer-events-auto block break-words text-xs font-semibold hover:underline">{active.name}</Link>
         <small className="mt-1 mb-2.5 block text-subtle">{active.dateText}</small>
         {series.map((item, index) => <div className="mt-2 flex justify-between gap-2.5" key={item.label}><span className="flex min-w-0 items-center gap-1.5 text-muted"><SeriesSwatch series={item} index={index} /><span className="break-words">{item.label}</span></span><b className="shrink-0 font-medium tabular-nums">{chartValue(item.values[activeIndex], unit, decimals)}</b></div>)}
+        {activeExam?.muted ? <p className="mt-2 text-subtle">Trendden hariç</p> : null}
+        {activeExam?.note ? <p className="mt-2 break-words whitespace-pre-line text-muted">Not: {clipNote(activeExam.note)}</p> : null}
       </div> : null}
     </div>
     <p className="sr-only" aria-live="polite">{active ? announcement : ""}</p>

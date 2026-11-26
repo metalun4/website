@@ -9,6 +9,10 @@ export type DetailQuestion = {
 };
 export type ExamDetail = Pick<ExamInfo, "name" | "exam_date" | "institution_name" | "class_label" | "score" | "total_questions" | "total_correct" | "total_wrong" | "total_blank" | "total_net" | "average_net"> & {
   id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_rank_estimates: RankEstimate[]; exam_questions: DetailQuestion[];
+  /** Coach note, or null. Shown to the coach and the admin only. */
+  note: string | null;
+  /** True when the exam is left out of the trend averages and the sustained comparisons. */
+  excluded: boolean;
 };
 export const rankingLabels = { general: "Genel", institution: "Kurum", branch: "Şube", class: "Sınıf" } as const;
 export const statusLabels = { all: "Tümü", review: "Yanlış ve boş", correct: "Doğru", incorrect: "Yanlış", blank: "Boş", cancelled: "İptal" } as const;

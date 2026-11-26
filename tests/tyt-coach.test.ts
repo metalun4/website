@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculateExam, subjectParts, type Exam } from "@/app/yks27/tyt/data";
-import { HEATMAP_BINS, answerDistribution, distributionScopes, heatmapLevel, heatmapRows, lastAverage, lostNet, type DistributionExam, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
+import { calculateExam, movingAverage3, subjectParts, type Exam } from "@/app/yks27/tyt/data";
+import { HEATMAP_BINS, answerDistribution, distributionScopes, heatmapLevel, heatmapRows, lastAverage, lostNet, movingAverage3Included, recentComparison, type DistributionExam, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
 
 test("lastAverage averages the last three finite values and skips gaps", () => {
   assert.equal(lastAverage([]), null);
@@ -278,4 +278,74 @@ test("distributionScopes lists overall, the four sections and every part once ea
   assert.equal(new Set(values).size, values.length);
   assert.equal(values.length, 1 + 4 + subjectParts.length);
   assert.ok(values.includes("matematik") && values.includes("tyt_religion"));
+});
+
+test("movingAverage3Included with no exclusions equals movingAverage3 exactly", () => {
+  const cases: (number | null)[][] = [
+    [],
+    [5],
+    [1, 2, 3],
+    [10, null, 30, 40, 50],
+    [1, 2, Number.NaN, 4, 5, 6.5],
+    [0.1, 0.2, 0.3, 0.7, 1.1],
+  ];
+  for (const values of cases) {
+    assert.deepEqual(movingAverage3Included(values, values.map(() => true)), movingAverage3(values));
+  }
+});
+
+test("movingAverage3Included skips an excluded exam and leaves its position null", () => {
+  const values = [10, 20, 30, 40, 50];
+  const result = movingAverage3Included(values, [true, false, true, true, true]);
+  assert.equal(result[1], null, "The excluded exam has no point");
+  assert.equal(result[2], null, "Only two included exams precede this point");
+  assert.equal(result[3], (10 + 30 + 40) / 3, "The previous two INCLUDED exams are used");
+  assert.equal(result[4], (30 + 40 + 50) / 3);
+});
+
+test("movingAverage3Included keeps the all-or-nothing gap rule for included exams", () => {
+  const result = movingAverage3Included([10, null, 30, 40], [true, true, true, true]);
+  assert.deepEqual(result, [null, null, null, null]);
+  // The excluded exam at index 1 is skipped, so the gap there does not break the window of included exams.
+  const excludedGap = movingAverage3Included([10, null, 30, 40, 50], [true, false, true, true, true]);
+  assert.deepEqual(excludedGap, [null, null, null, (10 + 30 + 40) / 3, (30 + 40 + 50) / 3]);
+});
+
+test("recentComparison compares the latest with the mean of the three included nets before it", () => {
+  const nets = [10, 20, 30, 40, 50];
+  const result = recentComparison(nets, [true, false, true, true, true]);
+  assert.equal(result.count, 3);
+  assert.ok(Math.abs((result.baseline ?? Number.NaN) - (40 + 30 + 10) / 3) < 1e-9);
+  assert.ok(Math.abs((result.difference ?? Number.NaN) - (50 - (40 + 30 + 10) / 3)) < 1e-9);
+});
+
+test("recentComparison averages fewer than three when there are fewer included nets", () => {
+  assert.deepEqual(recentComparison([null, 4, 6], [true, true, true]), { baseline: 4, difference: 2, count: 1 });
+  assert.deepEqual(recentComparison([10, 20, 30], [true, true, false]), { baseline: 15, difference: 15, count: 2 });
+});
+
+test("recentComparison has no baseline without an earlier included net", () => {
+  assert.deepEqual(recentComparison([5], [true]), { baseline: null, difference: null, count: 0 });
+  assert.deepEqual(recentComparison([], []), { baseline: null, difference: null, count: 0 });
+  assert.deepEqual(recentComparison([5, 6], [false, true]), { baseline: null, difference: null, count: 0 });
+});
+
+test("recentComparison still compares an excluded latest exam", () => {
+  const result = recentComparison([10, 20, 30], [true, true, false]);
+  assert.equal(result.difference, 15, "The latest exam is compared although it is excluded");
+});
+
+test("lostNet with the exclusion predicate leaves excluded exams out of the means", () => {
+  // Physics has 7 questions: 5 correct, 1 wrong, 1 blank loses 1 + 1.25 = 2.25; 7 wrong loses 8.75.
+  const exams = [
+    { ...lostExam([{ id: "tyt_physics", correct: 5, incorrect: 1 }]), excluded: false },
+    { ...lostExam([{ id: "tyt_physics", correct: 0, incorrect: 7 }]), excluded: true },
+  ];
+  const physics = (rows: ReturnType<typeof lostNet>) => rows.find(row => row.id === "tyt_physics")!;
+  const withExclusion = physics(lostNet(exams, exam => !exam.excluded));
+  assert.equal(withExclusion.exams, 1);
+  assert.equal(withExclusion.lost, 2.25);
+  const everything = physics(lostNet(exams));
+  assert.equal(everything.exams, 2);
+  assert.equal(everything.lost, 5.5);
 });

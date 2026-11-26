@@ -10,13 +10,14 @@ export type StudyPriority = { hasObservations: boolean; items: StudyPriorityItem
 const share = (part: number | null, whole: number) => `${part === null ? 0 : Math.min(100, (part / whole) * 100)}%`;
 
 /** Mean net lost per sub-subject. `exams` are the visible range; `priority` is omitted when topic data could not load. */
-export function LostNet({ exams, range, priority }: { exams: readonly LostNetExam[]; range: TopicRange; priority?: StudyPriority }) {
-  const rows = lostNet(exams);
+export function LostNet({ exams, range, priority }: { exams: readonly (LostNetExam & { excluded?: boolean })[]; range: TopicRange; priority?: StudyPriority }) {
+  const rows = lostNet(exams, exam => !exam.excluded);
+  const hidden = exams.filter(exam => exam.excluded).length;
   return <section aria-labelledby="lost-net-heading" className="yks-lost mb-7">
     <div className="mb-3">
       <h2 id="lost-net-heading" className="text-lg font-semibold">Kaybedilen net</h2>
       <p className="mt-1 text-sm text-muted">Seçili dönemde deneme başına ortalama: soru sayısı − net. Boş bıraktığın her soru 1, yanlış yaptığın her soru 1,25 net götürür.</p>
-      <p className="mt-1 text-xs text-muted">{exams.length} deneme</p>
+      <p className="mt-1 text-xs text-muted">{exams.length - hidden} deneme{hidden > 0 ? ` · ${hidden} hariç` : ""}</p>
     </div>
     <div className={priority ? "yks-lost-layout" : undefined}>
       <div className="yks-lost-bars min-w-0">

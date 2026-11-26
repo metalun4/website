@@ -10,7 +10,14 @@ export type Series = {
   curve?: "linear" | "monotone";
 };
 
-export type ChartExam = { id: string; name: string; date: string };
+/** `muted` exams are left out of the trend averages and drawn faded. `note` is the coach note shown on hover and in the table. */
+export type ChartExam = { id: string; name: string; date: string; muted?: boolean; note?: string | null };
+
+/** Shortens a coach note for a tooltip. Counts characters, not UTF-16 units, so Turkish text is never split. */
+export function clipNote(note: string, max = 120) {
+  const characters = Array.from(note);
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : note;
+}
 
 export type ChartTick = { value: number; y: number; label: string; grid: boolean };
 export type ChartPoint = { examId: string; cx: number; cy: number };
@@ -148,7 +155,8 @@ export function chartModel({ exams, series, width, unit = "", domain, reference,
     const showLabel = exams.length === 1 || (index % labelStep === 0 && index < exams.length - Math.ceil(labelStep / 2)) || index === exams.length - 1;
     const fullDate = dateLabel(exam.date);
     const axisLabel = showLabel ? (showYear ? fullDate : fullDate.slice(0, 5)) : null;
-    const summary = `${exam.name}, ${fullDate}. ${series.map(item => `${item.label}: ${chartValue(item.values[index], unit, decimals)}`).join(". ")}`;
+    const flags = `${exam.muted ? ". Trendden hariç" : ""}${exam.note ? `. Not: ${clipNote(exam.note)}` : ""}`;
+    const summary = `${exam.name}, ${fullDate}. ${series.map(item => `${item.label}: ${chartValue(item.values[index], unit, decimals)}`).join(". ")}${flags}`;
     return {
       id: exam.id,
       name: exam.name,

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, timestampParts } from "../exam-import/normalize";
 import { seedCurriculum } from "./seed";
 
-const migrations = ["001-app.sql", "002-auth.sql", "003-rank-estimates.sql"];
+const migrations = ["001-app.sql", "002-auth.sql", "003-rank-estimates.sql", "004-coach-context.sql"];
 export const SCHEMA_VERSION = migrations.length;
 const applicationId = 0x594b5332; // YKS2
 const examTables = [
@@ -15,6 +15,8 @@ const examTables = [
 const authTables = ["auth_user", "auth_account", "auth_session", "auth_verification"];
 // Added by migration 3. Version 1 and 2 databases are upgraded, so they must not require it.
 const rankEstimateTables = ["exam_rank_estimates"];
+// Added by migration 4. Older databases are upgraded in place, so they must not require these tables yet.
+const coachContextTables = ["exam_annotations", "tyt_goals"];
 const appDatabase = globalThis as typeof globalThis & { yksDatabase?: DatabaseSync };
 const controlChars = /\p{Cc}/u;
 
@@ -75,6 +77,7 @@ function verifySchema(db: DatabaseSync, allowEmpty: boolean) {
         ...examTables,
         ...(version >= 2 ? authTables : []),
         ...(version >= 3 ? rankEstimateTables : []),
+        ...(version >= 4 ? coachContextTables : []),
       ];
       if (required.every(table => tables.has(table))) return version;
     }

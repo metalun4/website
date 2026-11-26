@@ -10,6 +10,8 @@ export type ScoreRankExam = {
   date: string;
   score: number | null;
   estimates: { year: number; rank: number }[];
+  muted?: boolean;
+  note?: string | null;
 };
 
 const preferredYear = 2026;

@@ -9,6 +9,7 @@ import { Worker } from "node:worker_threads";
 import { openDatabase, openReadOnlyDatabase } from "../src/lib/db/connection";
 import { importTytExam, previewTytImport } from "../src/lib/db/exam-import";
 import { listTytExams, readTytExamDetail } from "../src/lib/db/exams";
+import { readTargetNet, saveExamAnnotation, saveTargetNet } from "../src/lib/db/coach";
 import { normalizeTopic } from "../src/lib/exam-import/normalize";
 import { createAdminFixture, fixtureAdminId } from "./auth-fixtures";
 import { fixtureReport, goldens } from "./fixtures";
@@ -372,4 +373,63 @@ test("two SQLite writers serialize the final duplicate check", { timeout: 30_000
   assert.deepEqual((await Promise.all(pending)).flat().sort(), ["duplicate", "imported"]);
   assert.equal(rowCount(db, "exams"), 1);
   assert.equal(rowCount(db, "exam_questions"), 120);
+});
+
+test("coach notes and the target need an admin session, validate at the SQL level and follow their exam", async t => {
+  designateAdmin(t);
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const admin = createAdminFixture(db);
+  const expired = createAdminFixture(db, { expiresAt: "2024-01-01T00:00:00.000Z" });
+  const otherIdentity = createAdminFixture(db, { userId: "22222222-2222-4222-8222-222222222222" });
+  const examId = importTytExam(db, await fixtureReport(goldens[0].file), admin).exam_id!;
+  const annotation = () => db.prepare("SELECT note, exclude_from_trend AS excluded FROM exam_annotations WHERE exam_id = ?").get(examId);
+
+  for (const invalidSession of ["not-admin", expired, otherIdentity]) {
+    assert.throws(() => saveExamAnnotation(db, invalidSession, examId, { note: "Yazılamaz", exclude: true }), /ADMIN_REQUIRED/);
+    assert.throws(() => saveTargetNet(db, invalidSession, 80), /ADMIN_REQUIRED/);
+  }
+  assert.equal(rowCount(db, "exam_annotations"), 0, "Rejected annotation writes change nothing");
+  assert.equal(rowCount(db, "tyt_goals"), 0, "Rejected target writes change nothing");
+  assert.throws(() => saveExamAnnotation(db, admin, "44444444-4444-4444-8444-444444444444", { note: "Yok", exclude: false }), /EXAM_NOT_FOUND/);
+
+  saveExamAnnotation(db, admin, examId, { note: "Hasta girdim", exclude: true });
+  assert.deepEqual({ ...annotation() }, { note: "Hasta girdim", excluded: 1 });
+  const listed = listTytExams(db).find(exam => exam.id === examId)!;
+  assert.equal(listed.note, "Hasta girdim");
+  assert.equal(listed.excluded, true);
+  const detail = readTytExamDetail(db, examId)!;
+  assert.equal(detail.note, "Hasta girdim");
+  assert.equal(detail.excluded, true);
+
+  saveExamAnnotation(db, admin, examId, { note: "Süre yetmedi", exclude: false });
+  assert.deepEqual({ ...annotation() }, { note: "Süre yetmedi", excluded: 0 }, "A second save updates the same row");
+  assert.equal(rowCount(db, "exam_annotations"), 1);
+  saveExamAnnotation(db, admin, examId, { note: null, exclude: true });
+  assert.deepEqual({ ...annotation() }, { note: null, excluded: 1 }, "An exclusion without a note is stored");
+  saveExamAnnotation(db, admin, examId, { note: null, exclude: false });
+  assert.equal(annotation(), undefined, "An empty annotation is deleted rather than stored");
+
+  const longest = "a".repeat(2000);
+  saveExamAnnotation(db, admin, examId, { note: longest, exclude: false });
+  assert.equal(annotation()?.note, longest);
+  assert.throws(() => saveExamAnnotation(db, admin, examId, { note: `${longest}a`, exclude: false }), /CHECK constraint failed/);
+  assert.equal(annotation()?.note, longest, "A rejected note leaves the stored note unchanged");
+  assert.throws(() => db.prepare("UPDATE exam_annotations SET note = ? WHERE exam_id = ?").run(" padded ", examId), /CHECK constraint failed/);
+
+  assert.equal(readTargetNet(db), null);
+  saveTargetNet(db, admin, 75.5);
+  assert.equal(readTargetNet(db), 75.5);
+  saveTargetNet(db, admin, 80);
+  assert.equal(readTargetNet(db), 80, "A second save replaces the single target");
+  assert.equal(rowCount(db, "tyt_goals"), 1);
+  assert.throws(() => db.prepare("INSERT INTO tyt_goals (id, target_net) VALUES (2, 10)").run(), /CHECK constraint failed/);
+  assert.throws(() => db.prepare("UPDATE tyt_goals SET target_net = 120.5").run(), /CHECK constraint failed/);
+  saveTargetNet(db, admin, null);
+  assert.equal(readTargetNet(db), null);
+  assert.equal(rowCount(db, "tyt_goals"), 0);
+
+  saveExamAnnotation(db, admin, examId, { note: "Silinecek", exclude: true });
+  db.prepare("DELETE FROM exams WHERE id = ?").run(examId);
+  assert.equal(rowCount(db, "exam_annotations"), 0, "Deleting the exam removes its annotation");
 });

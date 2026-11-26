@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
-import { getExams } from "@/lib/exams";
+import { getExams, getTargetNet } from "@/lib/exams";
 import { loadStudyAnalysis } from "@/lib/topic-study";
 import { loadTopicAnalysis } from "@/lib/topic-analysis";
 import { lostNetOf, topicRange } from "@/lib/topic-stats";
@@ -11,13 +11,15 @@ import { yks26Tyt, yks26TytNet } from "@/lib/yks26-tyt";
 import { LazyDetails } from "../../lazy-details";
 import { AdvancedAnalytics, type AnalyticsExam } from "../analytics";
 import Chart from "../chart";
-import { dateLabel, difference, calculateExam, movingAverage3, number, subjects, visibleSlice } from "../data";
-import type { DistributionExam } from "../coach-model";
+import type { ChartExam } from "../chart-model";
+import { dateLabel, difference, calculateExam, number, subjects, visibleSlice } from "../data";
+import { movingAverage3Included, recentComparison, type DistributionExam, type RecentComparison } from "../coach-model";
 import { AnswerDistribution } from "./answer-distribution";
 import { LostNet, type StudyPriority } from "./lost-net";
 import { StudyDashboardSummary } from "./study-summary";
 import { SubjectHeatmap } from "./subject-heatmap";
 import { ScoreRankTrend } from "./score-rank-trend";
+import { TargetForm } from "./target-form";
 
 export const metadata: Metadata = {
   title: "TYT Gelişim Paneli | YKS 2027",
@@ -40,11 +42,16 @@ function signed(value: number | null) {
 function EmptyDashboard({ admin }: { admin: boolean }) {
   return <main className="yks-page"><div><h1 id="yks-content" tabIndex={-1} className="mb-6">TYT gelişimin</h1><WorkspaceEmpty title="Henüz deneme kaydı yok" href={admin ? "/yks27/admin" : "/yks27/tyt"} action={admin ? "İlk denemeyi ekle" : "TYT denemelerine git"}>İlk deneme eklendiğinde gelişim grafiklerin burada görünecek.</WorkspaceEmpty></div></main>;
 }
-function SummaryCards({ latest, previous }: { latest: CalculatedExam; previous?: CalculatedExam }) {
+function SummaryCards({ latest, previous, comparison, excludedCount }: { latest: CalculatedExam; previous?: CalculatedExam; comparison: RecentComparison; excludedCount: number }) {
+  const exclusionNote = excludedCount > 0 ? " · hariç tutulanlar sayılmaz" : "";
+  const recentDetail = comparison.baseline === null
+    ? "Karşılaştırılacak önceki deneme yok"
+    : `Önceki ${comparison.count} denemenin ortalaması: ${number(comparison.baseline)}`;
   return <SummaryStrip label="Son sınav özeti" items={[
     { label: "Son toplam net", value: number(latest.net), detail: "120 soru üzerinden", lead: true },
     { label: "Önceki denemeye göre", value: previous ? signed(difference(latest.net, previous.net)) : "—", detail: previous ? `${dateLabel(previous.date)} tarihine göre` : "İlk denemen" },
     { label: "Ortalamaya göre", value: signed(latest.relative), detail: `Sınav ortalaması: ${number(latest.average)}` },
+    { label: "Son 3 deneme ortalamasına göre", value: comparison.baseline === null ? "—" : signed(comparison.difference), detail: `${recentDetail}${exclusionNote}` },
   ]} />;
 }
 function Comparisons({ latest, first }: { latest: CalculatedExam; first: CalculatedExam }) {
@@ -68,6 +75,8 @@ function toDistributionExams(exams: CalculatedExam[]): DistributionExam[] {
     empty: exam.empty,
     subjects: exam.subjects.map(subject => ({ correct: subject.correct, incorrect: subject.incorrect, empty: subject.empty })),
     parts: exam.parts.map(part => ({ id: part.id, correct: part.correct, incorrect: part.incorrect, empty: part.empty })),
+    excluded: exam.excluded,
+    note: exam.note ?? null,
   }));
 }
 
@@ -96,14 +105,19 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
   const requested = queryValue(query.range);
   const range = requested === "5" || requested === "10" ? requested : "all";
   const current = await requireSession(`/yks27/tyt/dashboard${queryValue(query.range) ? `?range=${range}` : ""}`);
-  const all = (await getExams()).map(exam => ({ ...calculateExam(exam), id: exam.id }));
+  const [examRows, target] = await Promise.all([getExams(), getTargetNet()]);
+  const all = examRows.map(exam => ({ ...calculateExam(exam), id: exam.id }));
   const latest = all.at(-1);
   const previous = all.at(-2);
   if (!latest) return <EmptyDashboard admin={current.role === "admin"} />;
   const studyAnalysis = await loadStudyAnalysis(latest.id, false).catch(() => null);
   const exams = visibleSlice(all, range);
-  // SMA-3 uses the full chronological history; the shared range filter only hides exams.
-  const trend = visibleSlice(movingAverage3(all.map(exam => exam.net)), range);
+  // Excluded exams are skipped by the averages but stay on the chart. The shared range filter only hides exams.
+  const included = all.map(exam => !exam.excluded);
+  const excludedCount = included.filter(item => !item).length;
+  const comparison = recentComparison(all.map(exam => exam.net), included);
+  const trend = visibleSlice(movingAverage3Included(all.map(exam => exam.net), included), range);
+  const chartExams: ChartExam[] = exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, muted: exam.excluded, note: exam.note ?? null }));
   const points = toAnalytics(exams, trend);
   const studyPriority: StudyPriority | undefined = await loadTopicAnalysis(topicRange(range))
     .then(analysis => {
@@ -129,9 +143,9 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
       <p className="mt-2 text-sm leading-6 text-muted">Son deneme: <Link href={`/yks27/tyt/${latest.id}`} className="text-foreground hover:underline">{latest.name}</Link> · {dateLabel(latest.date)}</p>
     </header>
     <StudyDashboardSummary analysis={studyAnalysis} examId={latest.id} />
-    <SummaryCards latest={latest} previous={previous} />
+    <SummaryCards latest={latest} previous={previous} comparison={comparison} excludedCount={excludedCount} />
     <LostNet exams={exams} range={topicRange(range)} priority={studyPriority} />
-    <SubjectHeatmap exams={exams} all={all} />
+    <SubjectHeatmap exams={exams} all={all.filter(exam => !exam.excluded)} />
     <AnswerDistribution exams={toDistributionExams(exams)} />
     <div className="w-full min-w-0">
       <Comparisons latest={latest} first={all[0]} />
@@ -140,12 +154,15 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
           <h2 id="trend-heading" className="text-lg font-semibold">Net gelişimi</h2>
           <RangeControl value={range} label="Grafik dönemi" />
         </div>
-        <p className="mb-3 text-xs text-muted">{exams.length} / {all.length} deneme · {dateLabel(exams[0].date)} — {dateLabel(latest.date)}</p>
+        {current.role === "admin" ? <TargetForm target={target} /> : null}
+        <p className="mb-3 text-xs text-muted">{exams.length} / {all.length} deneme · {dateLabel(exams[0].date)} — {dateLabel(latest.date)}{excludedCount > 0 ? ` · ${excludedCount} trendden hariç` : ""}</p>
         <Chart
-          exams={points}
+          exams={chartExams}
           title="Toplam net ve sınav ortalaması"
           description="Her denemede netin ile o sınavın katılımcı ortalamasını karşılaştır."
           unit=" net"
+          reference={target ?? undefined}
+          referenceNote={target !== null ? `Kesikli çizgi hedef toplam netini (${number(target)}) gösterir.` : undefined}
           series={[
             { label: "Toplam net", color: "var(--chart-primary)", values: points.map(exam => exam.net) },
             { label: "Sınav ortalaması", color: "var(--chart-secondary)", values: exams.map(exam => exam.average) },
@@ -153,7 +170,7 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
         />
       </section>
       <ScoreRankTrend
-        exams={exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, score: exam.score ?? null, estimates: exam.estimates ?? [] }))}
+        exams={exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, score: exam.score ?? null, estimates: exam.estimates ?? [], muted: exam.excluded, note: exam.note ?? null }))}
         admin={current.role === "admin"}
       />
       <SubjectSnapshot latest={latest} />

@@ -12,11 +12,13 @@ const partIds = subjectParts.map(part => part.id);
 export function listTytExams(db: DatabaseSync): StoredExam[] {
   return readTransaction(db, () => {
     const exams = db.prepare(`
-      SELECT e.id, e.name, e.exam_date AS date, e.score, e.average_net, g.rank, g.participant_count AS participants
+      SELECT e.id, e.name, e.exam_date AS date, e.score, e.average_net, g.rank, g.participant_count AS participants,
+             a.note, a.exclude_from_trend AS excluded_flag
       FROM exams e LEFT JOIN exam_rankings g ON g.exam_id = e.id AND g.scope = 'general'
+      LEFT JOIN exam_annotations a ON a.exam_id = e.id
       WHERE e.exam_type = 'TYT'
       ORDER BY e.exam_date, e.id
-    `).all() as Omit<StoredExam, "subjects" | "parts" | "estimates">[];
+    `).all() as (Omit<StoredExam, "subjects" | "parts" | "estimates" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null })[];
     const results = db.prepare(`
       SELECT r.exam_id, r.subject_id, r.correct_count AS correct, r.wrong_count AS incorrect, r.average_net AS average
       FROM exam_subject_results r JOIN exams e ON e.id = r.exam_id
@@ -43,8 +45,10 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
       list.push({ year, rank });
       estimatesByExam.set(exam_id, list);
     }
-    return exams.map(exam => ({
+    return exams.map(({ excluded_flag, ...exam }) => ({
       ...exam,
+      note: exam.note ?? null,
+      excluded: excluded_flag === 1,
       estimates: estimatesByExam.get(exam.id) ?? [],
       subjects: sections.map(subjectId => {
         const result = bySubject.get(`${exam.id}:${subjectId}`);
@@ -62,12 +66,15 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
   if (!isExamId(examId)) return null;
   const id = examId.toLowerCase();
   return readTransaction(db, () => {
-    const exam = db.prepare(`
-      SELECT id, name, exam_date, institution_name, class_label, score,
-             total_questions, total_correct, total_wrong, total_blank, total_net, average_net
-      FROM exams WHERE id = ? AND exam_type = 'TYT'
-    `).get(id) as Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_rank_estimates" | "exam_questions"> | undefined;
-    if (!exam) return null;
+    const row = db.prepare(`
+      SELECT e.id, e.name, e.exam_date, e.institution_name, e.class_label, e.score,
+             e.total_questions, e.total_correct, e.total_wrong, e.total_blank, e.total_net, e.average_net,
+             a.note, a.exclude_from_trend AS excluded_flag
+      FROM exams e LEFT JOIN exam_annotations a ON a.exam_id = e.id
+      WHERE e.id = ? AND e.exam_type = 'TYT'
+    `).get(id) as (Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_rank_estimates" | "exam_questions" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null }) | undefined;
+    if (!row) return null;
+    const { excluded_flag, ...exam } = row;
 
     const results = db.prepare(`
       SELECT r.subject_id, r.result_scope, r.question_count, r.correct_count, r.wrong_count, r.blank_count,
@@ -90,6 +97,8 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
 
     return {
       ...exam,
+      note: exam.note ?? null,
+      excluded: excluded_flag === 1,
       exam_subject_results: results.map(({ subject_name, parent_id, display_order, ...result }) => ({
         ...result, subject: { id: result.subject_id, name: subject_name, parent_id, display_order },
       })),

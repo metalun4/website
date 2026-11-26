@@ -58,6 +58,25 @@ async function upload(file,cookie,mode="preview",receipt="",requestOrigin=origin
   const data=new FormData();data.set("pdf",new File([bytes],file,{type:"application/pdf"}));data.set("mode",mode);data.set("receipt",receipt);
   return fetch(origin+"/yks27/admin",{method:"POST",headers:{cookie,Origin:requestOrigin,"Next-Action":actionId},body:await encodeReply([data]),redirect:"manual"});
 }
+// React streams late content as hidden segments (<tr id="S:n"> cells, <div hidden id="S:n"> sections). Each segment is
+// followed by a $RS("S:n","P:n") call that moves its content into <template id="P:n">. Apply those moves so the markup
+// matches what the browser displays.
+function settleStreaming(html){
+  let settled=html;
+  // Segments can contain other segments, so each one is located in the working copy after earlier moves.
+  for(const [,segment,placeholder] of html.matchAll(/\$RS\("(S:[0-9a-z]+)","(P:[0-9a-z]+)"\)/g)){
+    const open=html.match(new RegExp(`<(?:tr|div)[^>]*id="${segment}"[^>]*>`))?.[0];
+    const start=open===undefined?-1:settled.indexOf(open);
+    const call=start<0?-1:settled.indexOf(`$RS("${segment}","${placeholder}")`,start);
+    // The call may share a script element with the $RS definition, so the segment ends at the nearest preceding <script>.
+    const end=call<0?-1:settled.lastIndexOf("<script>",call);
+    if(start<0||end<start+open.length)continue;
+    const body=settled.slice(start+open.length,end).replace(/(<\/tr><\/table>|<\/div>)$/,"");
+    settled=settled.slice(0,start)+settled.slice(end);
+    settled=settled.replace(`<template id="${placeholder}"></template>`,()=>body);
+  }
+  return settled;
+}
 function actionResult(text){
   for(const line of text.split("\n")){
     const i=line.indexOf(":");if(i<0)continue;
@@ -234,11 +253,55 @@ try{
   const expected=goldens.find(g=>g.file==="qksssu3nm_.pdf");assert.ok(expected);
   const dashboard=await(await get("/yks27/tyt/dashboard",viewer)).text();
   assert.match(dashboard,/YKS26 TYT/);assert.match(dashboard,/Puan farkı/);
+  // Coach context: exam notes, trend exclusion and the target are written only by admin Server Actions.
+  const coachAction=async(name,path,data,cookie="")=>{
+    const id=Object.entries(manifest.node).find(([,v])=>v.exportedName===name)?.[0];assert.ok(id,`Built action ${name}`);
+    return fetch(origin+path,{method:"POST",headers:{cookie,Origin:origin,"Next-Action":id},body:await encodeReply([{},data]),redirect:"manual"});
+  };
+  const annotationRows=()=>db.prepare("SELECT exam_id,note,exclude_from_trend FROM exam_annotations ORDER BY exam_id").all().map(r=>({...r}));
+  const targetRows=()=>db.prepare("SELECT id,target_net FROM tyt_goals ORDER BY id").all().map(r=>({...r}));
+  const noteData=(note,exclude=true)=>{const data=new FormData();data.set("examId",row.id);data.set("note",note);if(exclude)data.set("exclude","on");return data;};
+  const targetData=value=>{const data=new FormData();data.set("targetNet",value);return data;};
+  const examPath=`/yks27/tyt/${row.id}`;
+  const dashboardPath="/yks27/tyt/dashboard";
+  for(const cookie of ["",viewer]){
+    const deniedNote=await coachAction("saveExamNote",examPath,noteData("Yetkisiz not"),cookie);
+    assert.ok(deniedNote.headers.get("x-action-redirect")?.startsWith(cookie?"/yks27/tyt;":`${loginTarget("/yks27/admin")};`),"Viewer and anonymous note writes are redirected");
+    await deniedNote.text();
+    const deniedTarget=await coachAction("saveTarget",dashboardPath,targetData("90"),cookie);
+    assert.ok(deniedTarget.headers.get("x-action-redirect")?.startsWith(cookie?"/yks27/tyt;":`${loginTarget("/yks27/admin")};`),"Viewer and anonymous target writes are redirected");
+    await deniedTarget.text();
+  }
+  assert.deepEqual(annotationRows(),[],"Denied note writes leave exam_annotations unchanged");
+  assert.deepEqual(targetRows(),[],"Denied target writes leave tyt_goals unchanged");
+  const noted=actionResult(await(await coachAction("saveExamNote",examPath,noteData("Hasta girdim, süre yetmedi."),admin)).text());
+  assert.ok(noted.success,noted.error);
+  assert.deepEqual(annotationRows(),[{exam_id:row.id,note:"Hasta girdim, süre yetmedi.",exclude_from_trend:1}]);
+  assert.equal(actionResult(await(await coachAction("saveExamNote",examPath,noteData("a".repeat(2001)),admin)).text()).error,"Not en fazla 2000 karakter olabilir.");
+  assert.equal(annotationRows()[0].note,"Hasta girdim, süre yetmedi.","A rejected note leaves the stored note");
+  const coachView=await(await get(examPath,viewer)).text();
+  assert.match(coachView,/Koç notu/);assert.match(coachView,/Hasta girdim, süre yetmedi\./);assert.match(coachView,/Trendden hariç/);
+  assert.doesNotMatch(coachView,/name="note"/,"Viewers never receive the note form");
+  assert.match(await(await get(examPath,admin)).text(),/name="note"/);
+  const targetSaved=actionResult(await(await coachAction("saveTarget",dashboardPath,targetData("80,5"),admin)).text());
+  assert.ok(targetSaved.success,targetSaved.error);
+  assert.deepEqual(targetRows(),[{id:1,target_net:80.5}]);
+  assert.equal(actionResult(await(await coachAction("saveTarget",dashboardPath,targetData("121"),admin)).text()).error,"Hedef net 0 ile 120 arasında olmalı.");
+  assert.deepEqual(targetRows(),[{id:1,target_net:80.5}],"An out-of-range target changes nothing");
+  const viewerDashboard=await(await get(dashboardPath,viewer)).text();
+  assert.match(viewerDashboard,/Kesikli çizgi hedef toplam netini \(80,50\)/);
+  assert.doesNotMatch(viewerDashboard,/name="targetNet"/);
+  assert.match(await(await get(dashboardPath,admin)).text(),/name="targetNet"/);
+  // Clearing removes the stored rows again, so later checks see the fixture as before.
+  assert.ok(actionResult(await(await coachAction("saveExamNote",examPath,noteData("",false),admin)).text()).success);
+  assert.deepEqual(annotationRows(),[]);
+  assert.ok(actionResult(await(await coachAction("saveTarget",dashboardPath,targetData(""),admin)).text()).success);
+  assert.deepEqual(targetRows(),[]);
   assert.ok(dashboard.includes(new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:"exceptZero"}).format(expected.exam.score-310.78679)),"Dashboard compares the stored exam score with TYT, excluding placement points");
   const writesBefore=db.prepare("PRAGMA data_version").get().data_version;
   for(const cookie of [admin,viewer]) {
     const response=await get(detailPath,cookie);assert.equal(response.status,200);
-    const report=await response.text();
+    const report=settleStreaming(await response.text());
     assert.match(report,/noindex/);assert.match(report,/Ders sonuçları/);assert.match(report,/Konu analizi/);
     assert.ok(report.includes('href="#islenen-konularda-kacirilanlar"'));
     assert.ok(report.includes('id="islenen-konularda-kacirilanlar"'));
@@ -337,7 +400,7 @@ try{
   assert.ok(!adminSession(),"Admin sign-out deletes the server-side session");
   async function inspect(dir){for(const e of await readdir(dir,{withFileTypes:true})){const path=join(dir,e.name);if(e.isDirectory())await inspect(path);else if(path.endsWith(".js")){const content=await readFile(path,"utf8");assert.ok(![env.BETTER_AUTH_SECRET,env.SESSION_SECRET].some(secret=>content.includes(secret)),"Server credential in client bundle");}}}
   await inspect(join(dist,"static"));
-  console.log("PASS: SQLite access, fixed Better Auth sessions, legacy bcrypt upgrade, blocked auth endpoints, shared login throttle, viewer expiry and revocation, PDF confirmation expiry, reporting, study actions, database failures, and client secret check.");
+  console.log("PASS: SQLite access, fixed Better Auth sessions, legacy bcrypt upgrade, blocked auth endpoints, shared login throttle, viewer expiry and revocation, PDF confirmation expiry, reporting, study actions, coach notes and target, database failures, and client secret check.");
 }catch(error){console.error(logs);throw error;}finally{
   if (child.exitCode===null && child.signalCode===null) {
     const exited=once(child,"exit");child.kill();await exited;

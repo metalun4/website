@@ -17,6 +17,47 @@ export function lastAverage(values: readonly (number | null)[], count = 3): numb
   return picked.length ? picked.reduce((total, value) => total + value, 0) / picked.length : null;
 }
 
+/**
+ * SMA-3 over the included exams only. Excluded positions are skipped entirely: a point exists at an included
+ * exam when that exam and the two previous included exams are all finite, and excluded positions are null.
+ * With every exam included the result equals `movingAverage3`.
+ */
+export function movingAverage3Included(values: readonly (number | null)[], included: readonly boolean[]): (number | null)[] {
+  const result: (number | null)[] = values.map(() => null);
+  const indices = values.flatMap((_, index) => included[index] ? [index] : []);
+  for (let k = 2; k < indices.length; k += 1) {
+    const first = values[indices[k - 2]];
+    const second = values[indices[k - 1]];
+    const third = values[indices[k]];
+    if (finite(first) && finite(second) && finite(third)) result[indices[k]] = (first + second + third) / 3;
+  }
+  return result;
+}
+
+export type RecentComparison = { baseline: number | null; difference: number | null; count: number };
+
+/**
+ * Latest net against the mean of the up to three included, finite nets immediately before it. The latest exam
+ * is compared even when it is itself excluded. `count` is how many nets were averaged (0 to 3).
+ */
+export function recentComparison(nets: readonly (number | null)[], included: readonly boolean[]): RecentComparison {
+  if (!nets.length) return { baseline: null, difference: null, count: 0 };
+  const latestIndex = nets.length - 1;
+  const picked: number[] = [];
+  for (let index = latestIndex - 1; index >= 0 && picked.length < 3; index -= 1) {
+    const value = nets[index];
+    if (included[index] && finite(value)) picked.push(value);
+  }
+  const count = picked.length;
+  const baseline = count ? picked.reduce((total, value) => total + value, 0) / count : null;
+  const latest = nets[latestIndex];
+  return {
+    baseline,
+    difference: finite(latest) && baseline !== null ? latest - baseline : null,
+    count,
+  };
+}
+
 /** Lower bounds of levels 1 to 4. A ratio below the first bound is level 0. */
 export const HEATMAP_BINS = [0.2, 0.4, 0.6, 0.8] as const;
 
@@ -102,6 +143,9 @@ export type DistributionExam = DistributionCounts & {
   date: string;
   subjects: readonly DistributionCounts[];
   parts: readonly DistributionPart[];
+  /** Left out of the trend averages. The chart fades the bar; the averages in this module are not affected. */
+  excluded?: boolean;
+  note?: string | null;
 };
 
 export type DistributionSectionKey = (typeof subjects)[number]["key"];

@@ -402,6 +402,7 @@ body {
 .yks-heatmap .yks-heatmap-label { position: sticky; left: 0; z-index: 1; min-width: 9rem; background: var(--surface); text-align: left; }
 .yks-heatmap thead .yks-heatmap-label { z-index: 2; background: var(--surface-muted); }
 .yks-heatmap tbody tr:hover > .yks-heatmap-label { background: var(--surface-muted); }
+.yks-heatmap [data-excluded] { opacity: 0.45; }
 /* Doğru / yanlış / boş dağılımı: one stacked bar per exam. Blank is the hatched top segment, so it reads without colour. */
 .yks-dist { --dist-plot-height: 10rem; }
 @media (min-width: 768px) { .yks-dist { --dist-plot-height: 12rem; } }
@@ -420,6 +421,8 @@ body {
 .yks-dist-seg { display: block; flex: none; width: 100%; }
 .yks-dist-empty { background: transparent; border: 1px dashed var(--border); }
 .yks-dist-date { color: var(--muted); }
+.yks-dist-col[data-excluded] { opacity: 0.45; }
+.yks-dist-note { color: var(--foreground); line-height: 1; }
 /* Kaybedilen net: track = all questions of the sub-subject; blank (solid blue) and wrong (amber) segments are told apart by text too. */
 .yks-lost-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; }
 .yks-lost-blank { background: var(--chart-primary); }
