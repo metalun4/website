@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { calculateExam, subjectParts, type Exam } from "@/app/yks27/tyt/data";
-import { HEATMAP_BINS, heatmapLevel, heatmapRows, lastAverage, lostNet, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
+import { HEATMAP_BINS, answerDistribution, distributionScopes, heatmapLevel, heatmapRows, lastAverage, lostNet, type DistributionExam, type HeatmapExam } from "@/app/yks27/tyt/coach-model";
 
 test("lastAverage averages the last three finite values and skips gaps", () => {
   assert.equal(lastAverage([]), null);
@@ -184,4 +184,98 @@ test("lostNet include predicate filters exams before averaging", () => {
   assert.deepEqual(lostNet([first, second], exam => exam === second), lostNet([second]));
   assert.deepEqual(lostNet([first, second]), lostNet([first, second], () => true));
   assert.equal(lostNet([first, second], () => false).every(row => row.lost === null), true);
+});
+
+const distributionExam = (id: string, date: string, overrides: Partial<DistributionExam> = {}): DistributionExam => ({
+  id,
+  name: `Deneme ${id}`,
+  date,
+  correct: 90,
+  incorrect: 20,
+  empty: 10,
+  subjects: [
+    { correct: 30, incorrect: 5, empty: 5 },
+    { correct: 12, incorrect: 3, empty: 5 },
+    { correct: 25, incorrect: 6, empty: 9 },
+    { correct: 15, incorrect: 4, empty: 1 },
+  ],
+  parts: [
+    { id: "tyt_turkish", correct: 30, incorrect: 5, empty: 5 },
+    { id: "tyt_math", correct: 20, incorrect: 6, empty: 4 },
+    { id: "tyt_geometry", correct: 5, incorrect: 2, empty: 3 },
+    { id: "tyt_physics", correct: 4, incorrect: 1, empty: 2 },
+  ],
+  ...overrides,
+});
+
+test("answerDistribution overall uses 120 questions and the exam-level counts", () => {
+  const [row] = answerDistribution([distributionExam("e1", "2026-10-02")], "overall");
+  assert.deepEqual(row, {
+    examId: "e1", name: "Deneme e1", date: "2026-10-02", questions: 120,
+    correct: 90, wrong: 20, blank: 10, attempt: 110 / 120,
+  });
+});
+
+test("answerDistribution section uses the subject questions and subject counts", () => {
+  const [row] = answerDistribution([distributionExam("e1", "2026-10-02")], "sosyal");
+  assert.deepEqual(
+    [row.questions, row.correct, row.wrong, row.blank],
+    [20, 12, 3, 5],
+  );
+  assert.equal(row.attempt, 15 / 20);
+  const [math] = answerDistribution([distributionExam("e1", "2026-10-02")], "matematik");
+  assert.deepEqual([math.questions, math.correct, math.wrong, math.blank], [40, 25, 6, 9]);
+});
+
+test("answerDistribution part uses the part questions and part counts", () => {
+  const [row] = answerDistribution([distributionExam("e1", "2026-10-02")], "tyt_math");
+  assert.deepEqual(
+    { questions: row.questions, correct: row.correct, wrong: row.wrong, blank: row.blank },
+    { questions: 30, correct: 20, wrong: 6, blank: 4 },
+  );
+  assert.equal(row.attempt, 26 / 30);
+  const [geometry] = answerDistribution([distributionExam("e1", "2026-10-02")], "tyt_geometry");
+  assert.equal(geometry.questions, 10);
+  assert.equal(geometry.attempt, 7 / 10);
+});
+
+test("answerDistribution keeps exams in input order and yields null rows for missing data", () => {
+  const exams = [
+    distributionExam("e1", "2026-10-02"),
+    distributionExam("e2", "2026-10-09", { parts: [] }),
+    distributionExam("e3", "2026-10-16", { correct: null, incorrect: null, empty: null, subjects: [] }),
+  ];
+  const rows = answerDistribution(exams, "tyt_physics");
+  assert.deepEqual(rows.map(row => row.examId), ["e1", "e2", "e3"]);
+  assert.equal(rows[0].attempt, 5 / 7);
+  assert.deepEqual(
+    [rows[1].correct, rows[1].wrong, rows[1].blank, rows[1].attempt],
+    [null, null, null, null],
+  );
+  const overall = answerDistribution(exams, "overall");
+  assert.equal(overall[2].attempt, null);
+  assert.equal(overall[2].blank, null);
+  assert.equal(overall[2].questions, 120);
+  const sectionWithoutRow = answerDistribution([distributionExam("e4", "2026-10-23", { subjects: [] })], "fen");
+  assert.deepEqual([sectionWithoutRow[0].correct, sectionWithoutRow[0].attempt], [null, null]);
+});
+
+test("answerDistribution attempt is (correct + wrong) / questions and ignores blanks", () => {
+  const [row] = answerDistribution([distributionExam("e1", "2026-10-02", {
+    parts: [{ id: "tyt_religion", correct: 0, incorrect: 0, empty: 5 }],
+  })], "tyt_religion");
+  assert.equal(row.attempt, 0);
+  assert.equal(row.blank, 5);
+  const full = answerDistribution([distributionExam("e1", "2026-10-02", {
+    parts: [{ id: "tyt_religion", correct: 3, incorrect: 2, empty: 0 }],
+  })], "tyt_religion");
+  assert.equal(full[0].attempt, 1);
+});
+
+test("distributionScopes lists overall, the four sections and every part once each", () => {
+  const values = distributionScopes.map(option => option.value);
+  assert.equal(values[0], "overall");
+  assert.equal(new Set(values).size, values.length);
+  assert.equal(values.length, 1 + 4 + subjectParts.length);
+  assert.ok(values.includes("matematik") && values.includes("tyt_religion"));
 });

@@ -12,6 +12,8 @@ import { LazyDetails } from "../../lazy-details";
 import { AdvancedAnalytics, type AnalyticsExam } from "../analytics";
 import Chart from "../chart";
 import { dateLabel, difference, calculateExam, movingAverage3, number, subjects, visibleSlice } from "../data";
+import type { DistributionExam } from "../coach-model";
+import { AnswerDistribution } from "./answer-distribution";
 import { LostNet, type StudyPriority } from "./lost-net";
 import { StudyDashboardSummary } from "./study-summary";
 import { SubjectHeatmap } from "./subject-heatmap";
@@ -52,6 +54,20 @@ function Comparisons({ latest, first }: { latest: CalculatedExam; first: Calcula
 }
 function SubjectSnapshot({ latest }: { latest: CalculatedExam }) {
   return <Card className="yks-subject-card mb-7"><CardHeader className="yks-band"><CardTitle><h2 id="subject-heading">Son denemede derslerin</h2></CardTitle><Link href="/yks27/tyt/topics" className="text-sm text-accent hover:underline">Konu başarısını incele</Link></CardHeader><CardContent className="yks-subject-content"><Table className="yks-karne"><TableHeader><TableRow><TableHead scope="col">Ders</TableHead><TableHead scope="col">Net / Soru</TableHead><TableHead scope="col">D</TableHead><TableHead scope="col">Y</TableHead><TableHead scope="col">B</TableHead></TableRow></TableHeader><TableBody>{subjects.map((subject,index) => <TableRow key={subject.key}><TableHead scope="row">{subject.label}</TableHead><TableCell>{number(latest.subjects[index].net)} / {subject.questions}</TableCell><TableCell data-outcome="correct">{number(latest.subjects[index].correct,0)}</TableCell><TableCell data-outcome="incorrect">{number(latest.subjects[index].incorrect,0)}</TableCell><TableCell>{number(latest.subjects[index].empty,0)}</TableCell></TableRow>)}</TableBody></Table><p className="px-6 py-3 text-sm"><Link href={`/yks27/tyt/${latest.id}#konu-analizi`} className="text-accent hover:underline">Soru analizini incele</Link></p></CardContent></Card>;
+}
+
+/** Only the counts the distribution chart reads, so the client component gets plain numbers and no exam metadata beyond id, name and date. */
+function toDistributionExams(exams: CalculatedExam[]): DistributionExam[] {
+  return exams.map(exam => ({
+    id: exam.id,
+    name: exam.name,
+    date: exam.date,
+    correct: exam.correct,
+    incorrect: exam.incorrect,
+    empty: exam.empty,
+    subjects: exam.subjects.map(subject => ({ correct: subject.correct, incorrect: subject.incorrect, empty: subject.empty })),
+    parts: exam.parts.map(part => ({ id: part.id, correct: part.correct, incorrect: part.incorrect, empty: part.empty })),
+  }));
 }
 
 function toAnalytics(exams: CalculatedExam[], trend: readonly (number | null)[]): AnalyticsExam[] {
@@ -115,6 +131,7 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
     <SummaryCards latest={latest} previous={previous} />
     <LostNet exams={exams} range={topicRange(range)} priority={studyPriority} />
     <SubjectHeatmap exams={exams} all={all} />
+    <AnswerDistribution exams={toDistributionExams(exams)} />
     <div className="w-full min-w-0">
       <Comparisons latest={latest} first={all[0]} />
       <section aria-labelledby="trend-heading" className="mb-7">

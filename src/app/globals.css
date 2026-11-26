@@ -393,15 +393,33 @@ body {
 :is(.yks-heatmap, .yks-heatmap-legend) [data-level="3"] { background: color-mix(in oklab, var(--chart-primary) var(--heatmap-3), var(--surface)); color: var(--foreground); }
 :is(.yks-heatmap, .yks-heatmap-legend) [data-level="4"] { background: color-mix(in oklab, var(--chart-primary) var(--heatmap-4), var(--surface)); color: var(--foreground); }
 .yks-heatmap-legend [data-level] { box-shadow: inset 0 0 0 1px var(--border); }
-.yks-heatmap { min-width: 40rem; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.yks-heatmap { min-width: 40rem; border-collapse: separate; border-spacing: 2px 0; background: var(--surface); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .yks-heatmap :is(th, td) { height: 2.25rem; padding: 0.25rem 0.5rem; line-height: 1.25rem; border-top: 1px solid var(--border); }
 .yks-heatmap thead th { height: 2.5rem; padding-top: 0.5rem; padding-bottom: 0.5rem; border-top: 0; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 .yks-heatmap thead th a { display: inline-flex; align-items: center; min-height: 2.5rem; }
 .yks-heatmap tbody th { font-weight: 500; }
-.yks-heatmap tbody td { min-width: 3.25rem; text-align: center; border-left: 2px solid var(--surface); }
+.yks-heatmap tbody td { min-width: 3.25rem; text-align: center; }
 .yks-heatmap .yks-heatmap-label { position: sticky; left: 0; z-index: 1; min-width: 9rem; background: var(--surface); text-align: left; }
 .yks-heatmap thead .yks-heatmap-label { z-index: 2; background: var(--surface-muted); }
 .yks-heatmap tbody tr:hover > .yks-heatmap-label { background: var(--surface-muted); }
+/* Doğru / yanlış / boş dağılımı: one stacked bar per exam. Blank is the hatched top segment, so it reads without colour. */
+.yks-dist { --dist-plot-height: 10rem; }
+@media (min-width: 768px) { .yks-dist { --dist-plot-height: 12rem; } }
+.yks-dist-legend, .yks-dist-plot { list-style: none; margin: 0; padding: 0; }
+.yks-dist-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; }
+.yks-dist-correct { background: var(--correct); }
+.yks-dist-wrong { background: var(--incorrect); }
+.yks-dist-blank { background: repeating-linear-gradient(-45deg, var(--muted) 0 1px, transparent 1px 4px), var(--surface-muted); box-shadow: inset 0 0 0 1px var(--border); }
+.yks-dist-scroll { overflow-x: auto; padding-bottom: 0.25rem; border-radius: 0.5rem; }
+.yks-dist-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.yks-dist-plot { display: flex; gap: 0.5rem; min-width: max-content; }
+.yks-dist-col { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; width: 3rem; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.yks-dist-attempt { min-height: 1.25rem; font-weight: 600; }
+.yks-dist-bar { display: flex; flex-direction: column-reverse; width: 1.75rem; height: var(--dist-plot-height); overflow: hidden; border-radius: 4px 4px 0 0; background: var(--surface-muted); }
+.yks-dist-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.yks-dist-seg { display: block; flex: none; width: 100%; }
+.yks-dist-empty { background: transparent; border: 1px dashed var(--border); }
+.yks-dist-date { color: var(--muted); }
 /* Kaybedilen net: track = all questions of the sub-subject; blank (solid blue) and wrong (amber) segments are told apart by text too. */
 .yks-lost-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; }
 .yks-lost-blank { background: var(--chart-primary); }

@@ -1,5 +1,5 @@
 // Pure coaching calculations for the sub-subject heatmap. No React and no server-only imports.
-import { answerTotals, subjectParts } from "./data";
+import { answerTotals, subjectParts, subjects } from "./data";
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -90,5 +90,77 @@ export function lostNet<T extends LostNetExam>(exams: readonly T[], include: (ex
   return rows.sort((left, right) => {
     if (left.lost === null || right.lost === null) return Number(left.lost === null) - Number(right.lost === null);
     return right.lost - left.lost;
+  });
+}
+
+export type DistributionPart = { id: string; correct: number | null; incorrect: number | null; empty: number | null };
+export type DistributionCounts = { correct: number | null; incorrect: number | null; empty: number | null };
+/** One exam as the distribution chart needs it: exam-level, per-section and per-part counts from `calculateExam`. */
+export type DistributionExam = DistributionCounts & {
+  id: string;
+  name: string;
+  date: string;
+  subjects: readonly DistributionCounts[];
+  parts: readonly DistributionPart[];
+};
+
+export type DistributionSectionKey = (typeof subjects)[number]["key"];
+export type DistributionPartId = (typeof subjectParts)[number]["id"];
+export type DistributionScope = "overall" | DistributionSectionKey | DistributionPartId;
+export type DistributionOption = { value: DistributionScope; label: string };
+export type DistributionRow = {
+  examId: string;
+  name: string;
+  date: string;
+  questions: number;
+  correct: number | null;
+  wrong: number | null;
+  blank: number | null;
+  /** (correct + wrong) / questions: the share of questions the student answered. */
+  attempt: number | null;
+};
+
+/** Scope choices for the distribution select. `overall` is the whole exam; sections and parts are grouped for optgroups. */
+export const distributionScopes: readonly DistributionOption[] = [
+  { value: "overall", label: "Genel" },
+  ...subjects.map(subject => ({ value: subject.key, label: subject.label })),
+  ...subjectParts.map(part => ({ value: part.id, label: part.label })),
+];
+
+export const distributionScopeGroups = [
+  { label: "Dersler", options: subjects.map(subject => ({ value: subject.key, label: subject.label })) },
+  { label: "Alt dersler", options: subjectParts.map(part => ({ value: part.id, label: part.label })) },
+] as const;
+
+const OVERALL_QUESTIONS = 120;
+
+/**
+ * Correct / wrong / blank counts for one scope in every exam, in input order. A row is null in its counts
+ * when any of correct, incorrect or empty is missing, so an exam with an invalid section stays a gap.
+ */
+export function answerDistribution(exams: readonly DistributionExam[], scope: DistributionScope): DistributionRow[] {
+  const sectionIndex = subjects.findIndex(subject => subject.key === scope);
+  const part = subjectParts.find(item => item.id === scope);
+  const questions = scope === "overall" ? OVERALL_QUESTIONS : part?.questions ?? subjects[sectionIndex]?.questions ?? 0;
+  return exams.map(exam => {
+    const counts: DistributionCounts | undefined = scope === "overall"
+      ? exam
+      : part
+        ? exam.parts.find(item => item.id === scope)
+        : exam.subjects[sectionIndex];
+    const correct = counts?.correct ?? null;
+    const wrong = counts?.incorrect ?? null;
+    const blank = counts?.empty ?? null;
+    const valid = correct !== null && wrong !== null && blank !== null;
+    return {
+      examId: exam.id,
+      name: exam.name,
+      date: exam.date,
+      questions,
+      correct: valid ? correct : null,
+      wrong: valid ? wrong : null,
+      blank: valid ? blank : null,
+      attempt: valid ? (correct + wrong) / questions : null,
+    };
   });
 }
