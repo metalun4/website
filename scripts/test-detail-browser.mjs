@@ -3,6 +3,36 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
+export async function testAytBrowser({ origin, cookie, examId }) {
+  const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE || "@playwright/test");
+  const browser = await chromium.launch({ headless: true, channel: process.env.YKS_BROWSER_CHANNEL || undefined });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    const separator = cookie.indexOf("=");
+    await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), domain: new URL(origin).hostname, path: "/", httpOnly: true, secure: true }]);
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await page.goto(`${origin}/yks27/ayt?track=say`);
+    const switcher = page.getByRole("navigation", { name: "AYT puan türü" });
+    const say = switcher.getByRole("link", { name: "Sayısal", exact: true });
+    await say.waitFor();
+    assert.equal(await say.getAttribute("aria-current"), "page");
+    await switcher.getByRole("link", { name: "Eşit Ağırlık", exact: true }).click();
+    await page.waitForURL(url => url.searchParams.get("track") === "ea");
+    await page.locator(`a[href="/yks27/ayt/${examId}?track=ea"]`).first().click();
+    await page.locator('[data-question^="ayt_literature-"]').first().waitFor({ state: "attached" });
+    assert.equal(await page.locator("[data-question]").count(), 80);
+    assert.equal(await page.locator('[data-question^="ayt_physics-"]').count(), 0);
+    assert.match(await page.locator("main").innerText(), /174,29/);
+    assert.equal(await page.locator('form [name="note"]').count(), 0);
+    assert.deepEqual(pageErrors, []);
+    console.log("PASS: AYT track switch and selected-track detail in a mobile viewport.");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function placeLink(link, top) {
   await link.waitFor({ state: "visible" });
   return link.evaluate((element, targetTop) => {

@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { hash } from "../src/lib/auth-config.ts";
@@ -54,8 +54,12 @@ async function studyAction(name,data,cookie="") {
   return fetch(origin+studyPath,{method:"POST",headers:{cookie,Origin:origin,"Next-Action":id},body:await encodeReply([{},data]),redirect:"manual"});
 }
 async function upload(file,cookie,mode="preview",receipt="",requestOrigin=origin){
-  const bytes=await readFile(join(process.env.YKS_PDF_FIXTURE_DIR??join(homedir(),"Documents","ykspdf"),file));
-  const data=new FormData();data.set("pdf",new File([bytes],file,{type:"application/pdf"}));data.set("mode",mode);data.set("receipt",receipt);
+  const path=join(process.env.YKS_PDF_FIXTURE_DIR??join(homedir(),"Documents","ykspdf"),file);
+  return uploadPath(path,cookie,mode,receipt,requestOrigin);
+}
+async function uploadPath(path,cookie,mode="preview",receipt="",requestOrigin=origin){
+  const bytes=await readFile(path);
+  const data=new FormData();data.set("pdf",new File([bytes],basename(path),{type:"application/pdf"}));data.set("mode",mode);data.set("receipt",receipt);
   return fetch(origin+"/yks27/admin",{method:"POST",headers:{cookie,Origin:requestOrigin,"Next-Action":actionId},body:await encodeReply([data]),redirect:"manual"});
 }
 // React streams late content as hidden segments (<tr id="S:n"> cells, <div hidden id="S:n"> sections). Each segment is
@@ -95,7 +99,7 @@ function setFailure(enabled) {
 try{
   let started=false;for(let i=0;i<100;i++){try{if((await get("/yks27/login")).status===200){started=true;break}}catch{/* starting */}await wait(100);}assert.ok(started);
   const loginTarget = path => path === "/yks27" || path === "/yks27/tyt/invalid" ? "/yks27/login" : `/yks27/login?returnTo=${encodeURIComponent(path)}`;
-  for(const path of ["/yks27","/yks27/ayt","/yks27/tyt","/yks27/tyt/dashboard",studyPath,"/yks27/admin","/yks27/tyt/invalid",`/yks27/tyt/${randomUUID()}`])assert.equal(await redirectOf(await get(path)),loginTarget(path));
+  for(const path of ["/yks27","/yks27/ayt?track=say","/yks27/ayt?track=ea","/yks27/tyt","/yks27/tyt/dashboard",studyPath,"/yks27/admin","/yks27/tyt/invalid",`/yks27/tyt/${randomUUID()}`])assert.equal(await redirectOf(await get(path)),loginTarget(path));
   const loginHtml=await(await get("/yks27/login")).text();
   const credentials=form(loginHtml,'name="mode"');credentials.set("mode","admin");credentials.set("email",isolatedAdmin.email);credentials.set("password","wrong");
   assert.ok(!cookieOf(await post("/yks27/login",credentials,"",{"X-Forwarded-For":"192.0.2.1","X-Real-IP":"192.0.2.2"}),adminCookieName));
@@ -373,6 +377,55 @@ try{
   db.prepare("DELETE FROM exams WHERE id = ?").run(cancelledRow.id);
   const remove=form(html,`value="${row.id}"`);assert.equal((await post("/yks27/admin",remove,viewer)).headers.get("location"),"/yks27/tyt");assert.equal(await examCount(),1);assert.equal((await post("/yks27/admin",remove)).headers.get("location"),loginTarget("/yks27/admin"));
   await post("/yks27/admin",remove,admin);assert.equal(examCount(),0);assert.equal(Number(db.prepare("SELECT count(*) AS n FROM exam_questions").get().n),0);
+  const aytFixture=process.env.YKS_AYT_PDF_FIXTURE;
+  if(aytFixture) {
+    const uploadAyt=async (cookie,mode="preview",receipt="")=>uploadPath(aytFixture,cookie,mode,receipt);
+    for(const cookie of ["",viewer]) {
+      const denied=await uploadAyt(cookie);
+      assert.ok(denied.headers.get("x-action-redirect")?.startsWith(cookie?"/yks27/tyt;":`${loginTarget("/yks27/admin")};`));
+    }
+    const previewResult=actionResult(await(await uploadAyt(admin)).text());
+    const aytPreview=previewResult.preview;
+    assert.ok(aytPreview,previewResult.error);
+    assert.equal(aytPreview.exam.exam_type,"AYT");
+    assert.deepEqual([aytPreview.questionCount,aytPreview.linkCount,aytPreview.exam.total_net],[120,120,21.25]);
+    assert.deepEqual(aytPreview.ayt_tracks?.map(track=>[track.track,track.score,track.rankings[0].rank]),[["SAY",154.87,1753],["EA",174.29,1548]]);
+    assert.equal(examCount(),0,"AYT preview does not write an exam");
+    const imported=actionResult(await(await uploadAyt(admin,"confirm",aytPreview.receipt)).text());
+    assert.match(imported.success??imported.error,/120 soru/);
+    assert.equal(examCount(),1,"Both AYT tracks share one exam");
+    const ayt=db.prepare("SELECT id, name FROM exams WHERE exam_type = 'AYT'").get();
+    assert.ok(ayt);
+    assert.deepEqual(db.prepare("SELECT track, score FROM ayt_exam_tracks WHERE exam_id = ? ORDER BY track").all(ayt.id).map(row=>[row.track,row.score]),[["EA",174.29],["SAY",154.87]]);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM ayt_exam_rankings WHERE exam_id = ?").get(ayt.id).n,8);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM exam_questions WHERE exam_id = ? AND solution_url IS NOT NULL").get(ayt.id).n,120);
+    const duplicate=actionResult(await(await uploadAyt(admin,"confirm",aytPreview.receipt)).text());
+    assert.match(duplicate.success??duplicate.error,/zaten kayıtlı/);
+    assert.equal(examCount(),1);
+    for(const [track,net,score,rank,subject,other] of [
+      ["say","11,50","154,87","1.753","ayt_physics","ayt_literature"],
+      ["ea","17,75","174,29","1.548","ayt_literature","ayt_physics"],
+    ]) {
+      const listingPath=`/yks27/ayt?track=${track}`;
+      const aytPath=`/yks27/ayt/${ayt.id}?track=${track}`;
+      const listing=await(await get(listingPath,viewer)).text();
+      assert.ok(listing.includes(net) && listing.includes(aytPath));
+      const report=settleStreaming(await(await get(aytPath,viewer)).text());
+      assert.ok(report.includes(net) && report.includes(score) && report.includes(rank));
+      assert.equal([...report.matchAll(/data-question="/g)].length,80);
+      assert.ok(report.includes(`data-question="${subject}-`) && !report.includes(`data-question="${other}-`));
+      assert.doesNotMatch(report,/name="note"/);
+      assert.equal(await redirectOf(await get(aytPath)),loginTarget(aytPath));
+    }
+    assert.doesNotMatch(await(await get("/yks27/tyt",viewer)).text(),/VİP AYT-3/);
+    if(process.env.YKS_RUN_BROWSER==="1" || process.env.YKS_PLAYWRIGHT_MODULE) {
+      const {testAytBrowser}=await import("./test-detail-browser.mjs");
+      await testAytBrowser({origin,cookie:viewer,examId:ayt.id});
+    }
+    db.prepare("DELETE FROM exams WHERE id = ?").run(ayt.id);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM ayt_exam_rankings").get().n,0);
+    console.log("PASS: original AYT upload, single-record replay, track-specific scores, question views, and access.");
+  }
   const expiredAt=new Date(Date.now()-3_600_000).toISOString();
   const futureExpiry=new Date(Date.now()+3_600_000).toISOString();
   db.prepare("UPDATE viewer_sessions SET expires_at = ?").run(expiredAt);
