@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 import { AdvancedAnalytics, metricForSubject, type AnalyticsExam } from "@/app/yks27/tyt/analytics";
-import { chartModel, chartScaleDomain, chartValue } from "@/app/yks27/tyt/chart-model";
+import { chartModel, chartScaleDomain, chartValue, rankScaleDomain } from "@/app/yks27/tyt/chart-model";
 import { chartYDomain, movingAverage3, visibleSlice } from "@/app/yks27/tyt/data";
 
 test("SMA-3 waits for three consecutive finite results and never treats gaps as zero", () => {
@@ -166,4 +166,21 @@ test("ranking charts can invert the axis so a smaller rank is drawn higher, with
   assert.equal(chartValue(364289.5, "", 0).includes(","), false);
   assert.equal(chartValue(0.5, " net"), "0,50 net", "Existing callers keep two decimals by default");
   assert.equal(chartValue(null, "", 0), "Veri yok");
+});
+
+test("inverted rank axes never reach zero or below, even when padding or nice rounding would", () => {
+  const [low, high] = rankScaleDomain([364289, 340000]);
+  assert.ok(low >= 1, "The lower bound stays at or above the first rank");
+  assert.ok(high > 364289, "The domain still contains the largest rank");
+  const small = rankScaleDomain([2, 3]);
+  assert.ok(small[0] >= 1, "Small ranks are floored at 1, not 0");
+  assert.ok(small[1] > 3);
+  const exams = [
+    { id: "a", name: "A", date: "2025-09-01" },
+    { id: "b", name: "B", date: "2026-06-01" },
+  ];
+  const model = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values: [2, 3] }], width: 640, invert: true, decimals: 0 });
+  assert.ok(model.ticks.length > 0);
+  assert.ok(model.ticks.every(tick => tick.value >= 1), "No tick below 1 is drawn on a rank axis");
+  assert.equal(rankScaleDomain([null, null]).length, 2);
 });

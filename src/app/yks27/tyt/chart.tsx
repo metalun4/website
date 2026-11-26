@@ -21,15 +21,15 @@ const ChartGeometry = memo(function ChartGeometry({ model, exams, onPoint }: {
         <text x={model.left - 8} y={tick.y + 4} textAnchor="end" className="fill-subtle text-[0.6875rem] tabular-nums">{tick.label}</text>
       </g>)}
       {model.referenceY !== null ? <line className="stroke-subtle" x1={model.left} x2={model.width - model.right} y1={model.referenceY} y2={model.referenceY} strokeDasharray="6 5" /> : null}
+      {model.columns.map(column => byId.get(column.id)?.note ? <line key={`${column.id}-note`} className="stroke-subtle" x1={column.x} x2={column.x} y1={model.top} y2={model.height - model.bottom} strokeDasharray="2 4" strokeOpacity={0.6} /> : null)}
       {model.series.map(item => <g key={item.label}>
         {item.d ? <path d={item.d} fill="none" stroke={item.color} strokeDasharray={item.dash} strokeWidth={item.width} strokeLinejoin="round" strokeLinecap="round" /> : null}
         {item.points.map(point => {
           // Excluded exams stay visible but faded and dashed, so the reader sees what the averages skip.
           const muted = byId.get(point.examId)?.muted === true;
-          return <circle className="fill-surface" key={point.examId} cx={point.cx} cy={point.cy} r={item.radius} stroke={item.color} strokeWidth="2.3" opacity={muted ? 0.35 : undefined} strokeDasharray={muted ? "2.5 2" : undefined} />;
+          return <circle className="fill-surface" key={point.examId} cx={point.cx} cy={point.cy} r={item.radius} stroke={item.color} strokeWidth="2.3" opacity={muted ? 0.5 : undefined} strokeDasharray={muted ? "2.5 2" : undefined} />;
         })}
       </g>)}
-      {model.columns.map(column => byId.get(column.id)?.note ? <circle key={`${column.id}-note`} className="fill-foreground" cx={column.x} cy={model.top - 6} r={3} /> : null)}
       {model.columns.map(column => column.axisLabel ? <text key={`${column.id}-label`} x={column.x} y={model.height - 12} textAnchor={column.axisAnchor} className="fill-subtle text-[0.6875rem] tabular-nums">{column.axisLabel}</text> : null)}
     </g>
     {model.columns.map(column => <rect key={column.id} className="fill-transparent" x={column.start} y={model.top} width={Math.max(0, column.end - column.start)} height={model.height - model.top} onPointerEnter={event => onPoint(column.id, event)} onPointerDown={event => onPoint(column.id, event)} />)}
@@ -82,6 +82,8 @@ export default function Chart({ exams, title, description, series, unit = "", do
   const active = model.columns.find(column => column.id === activeId) ?? null;
   const activeIndex = active ? model.columns.indexOf(active) : -1;
   const activeExam = activeIndex >= 0 ? exams[activeIndex] : null;
+  const hasNote = exams.some(exam => exam.note);
+  const hasMuted = exams.some(exam => exam.muted);
 
   useLayoutEffect(() => {
     const node = plot.current;
@@ -164,6 +166,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
     <div>
       <h3 id={id} className="text-sm font-semibold break-words">{title}</h3>
       <p id={`${id}-description`} className="mt-2 text-xs leading-5 text-muted">{description}</p>
+      {hasNote || hasMuted ? <p className="mt-2 text-xs leading-5 text-muted">{[hasNote ? "Dikey kesikli çizgi notlu denemeyi" : "", hasMuted ? "soluk nokta trendden hariç tutulan denemeyi" : ""].filter(Boolean).join(", ")} gösterir.</p> : null}
       {referenceNote ? <p id={`${id}-reference`} className="mt-2 flex items-start gap-2 text-xs leading-5 text-muted"><svg className="mt-1 h-2 w-6 shrink-0" viewBox="0 0 24 8" aria-hidden="true"><line className="stroke-subtle" x1="1" x2="23" y1="4" y2="4" strokeDasharray="6 5" strokeWidth="2" /></svg><span className="min-w-0">{referenceNote}</span></p> : null}
     </div>
     {series.length > 1 ? <ul className="mt-4 mb-2.5 flex list-none flex-wrap gap-x-[19px] gap-y-2.5 p-0 text-xs text-muted" aria-label="Veri serileri">{series.map((item, index) => <li className="flex min-w-0 items-center gap-1.5" key={item.label}><SeriesSwatch series={item} index={index} />{item.label}</li>)}</ul> : null}

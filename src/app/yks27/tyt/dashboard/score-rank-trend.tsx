@@ -30,7 +30,15 @@ export function ScoreRankTrend({ exams, admin }: { exams: readonly ScoreRankExam
   }];
 
   return <section aria-labelledby="score-rank-heading" className="mb-7">
-    <h2 id="score-rank-heading" className="mb-3 text-lg font-semibold">Puan ve sıralama</h2>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h2 id="score-rank-heading" className="text-lg font-semibold">Puan ve sıralama</h2>
+      {year === null ? null : <SegmentedControl
+        label="Yıl"
+        value={String(year)}
+        options={years.map(option => ({ value: String(option), label: String(option) }))}
+        onChange={value => setChoice(Number(value))}
+      />}
+    </div>
     <div className="grid gap-4 lg:grid-cols-2">
       <Chart
         exams={exams}
@@ -43,14 +51,6 @@ export function ScoreRankTrend({ exams, admin }: { exams: readonly ScoreRankExam
           <h3 id="rank-estimate-heading" className="text-sm font-semibold">ÖSYM tahmini sıralama</h3>
           <p role="status" className="mt-2 text-xs leading-5 text-muted">{admin ? "Henüz ÖSYM tahmini yok. Eski denemeler için karneleri yönetim sayfasından yeniden yükle." : "Henüz ÖSYM tahmini yok."}</p>
         </article> : <>
-          <div className="mb-3">
-            <SegmentedControl
-              label="Yıl"
-              value={String(year)}
-              options={years.map(option => ({ value: String(option), label: String(option) }))}
-              onChange={value => setChoice(Number(value))}
-            />
-          </div>
           <Chart
             exams={exams}
             title="ÖSYM tahmini sıralama"

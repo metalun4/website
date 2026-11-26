@@ -70,6 +70,21 @@ export function chartScaleDomain(samples: readonly (number | null)[], fixed?: re
   return [low, high];
 }
 
+/**
+ * Domain for inverted rankings. A rank starts at 1, so the lower bound never goes below 1: a padded or nice lower bound
+ * that would be 0 or negative falls back to the smallest value floored to a round step.
+ */
+export function rankScaleDomain(samples: readonly (number | null)[], fixed?: readonly [number, number], reference?: number): [number, number] {
+  const [low, high] = chartScaleDomain(samples, fixed, reference);
+  if (fixed && low === fixed[0] && high === fixed[1]) return [low, high];
+  if (low >= 1) return [low, high];
+  const values = [...samples, reference].filter(finite);
+  if (!values.length) return [1, Math.max(2, high)];
+  const dataMin = Math.min(...values);
+  const step = 10 ** Math.floor(Math.log10(Math.max(1, high - dataMin)));
+  return [Math.max(1, Math.floor(dataMin / step) * step), high];
+}
+
 export function seriesPaint(series: Series, index: number) {
   if (series.emphasis === "primary") return { dash: undefined, width: 3.2, radius: 4.2 };
   if (series.emphasis === "secondary") return { dash: "7 4", width: 2.4, radius: 3.6 };
@@ -105,7 +120,7 @@ export function chartModel({ exams, series, width, unit = "", domain, reference,
   const inset = 8;
   const samples = series.flatMap(item => item.values);
   const hasPoint = samples.some(finite);
-  const [y0, y1] = chartScaleDomain(samples, domain, reference);
+  const [y0, y1] = invert ? rankScaleDomain(samples, domain, reference) : chartScaleDomain(samples, domain, reference);
   const yScale = scaleLinear().domain([y0, y1]).range(invert ? [top + inset, height - bottom - inset] : [height - bottom - inset, top + inset]);
   const y = (value: number) => yScale(value);
   let tickValues = yScale.ticks(4);
