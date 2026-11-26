@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, truncated } from "../exam-import/normalize";
 import type { Counts, ExamInfo, ImportResult, ParsedExam, ParsedQuestion, Ranking, SubjectResult, Topic } from "../exam-import/types";
+import { validateExam } from "../exam-import/validate";
 import { assertAdminSession } from "./admin-session";
 import { readTransaction, transaction } from "./connection";
 import { resolveTopicGroup } from "./topic-groups";
@@ -19,15 +20,28 @@ const resultFields = [
 const rankingFields = ["scope", "rank", "participant_count"] as const satisfies readonly (keyof Ranking)[];
 const questionFields = ["subject_id", "question_number", "correct_answer", "selected_answer", "normalized_label"] as const;
 type ComparedQuestion = Omit<ParsedQuestion, "topic_label" | "solution_url"> & { normalized_label: string };
+type AytTrackResult = NonNullable<ParsedExam["ayt_tracks"]>[number];
 
 function sameOrderedRows<T>(a: T[], b: T[], fields: readonly (keyof T)[]) {
   return a.length === b.length && a.every((row, i) => fields.every(field => row[field] === b[i][field]));
 }
 
-function findTytDuplicate(db: DatabaseSync, report: ParsedExam): ImportMatch {
+function sameAytTracks(db: DatabaseSync, examId: string, incoming: readonly AytTrackResult[]) {
+  const tracks = db.prepare("SELECT track, score FROM ayt_exam_tracks WHERE exam_id = ? ORDER BY track")
+    .all(examId) as Omit<AytTrackResult, "rankings">[];
+  const rankings = db.prepare(`
+    SELECT ${rankingFields.join(", ")} FROM ayt_exam_rankings WHERE exam_id = ? AND track = ? ORDER BY scope
+  `);
+  return tracks.length === incoming.length && incoming.every(track =>
+    tracks.some(row => row.track === track.track && row.score === track.score) &&
+    sameOrderedRows([...track.rankings].sort((a, b) => a.scope.localeCompare(b.scope)),
+      rankings.all(examId, track.track) as Ranking[], rankingFields));
+}
+
+function findDuplicate(db: DatabaseSync, report: ParsedExam): ImportMatch {
   const candidates = db.prepare(`
-    SELECT id, ${examFields.join(", ")} FROM exams WHERE exam_type = 'TYT' AND exam_date = ? ORDER BY id
-  `).all(report.exam.exam_date) as (Omit<ExamInfo, "report_generated_at" | "source_pdf_path"> & { id: string; source_pdf_path: string | null })[];
+    SELECT id, ${examFields.join(", ")} FROM exams WHERE exam_type = ? AND exam_date = ? ORDER BY id
+  `).all(report.exam.exam_type, report.exam.exam_date) as (Omit<ExamInfo, "report_generated_at" | "source_pdf_path"> & { id: string; source_pdf_path: string | null })[];
   if (!candidates.length) return { status: "new", exam_id: null };
 
   const incomingQuestions: ComparedQuestion[] = report.questions.map(q => ({ ...q, normalized_label: normalizeTopic(q.topic_label) }))
@@ -52,7 +66,8 @@ function findTytDuplicate(db: DatabaseSync, report: ParsedExam): ImportMatch {
     const sameQuestions = sameOrderedRows(incomingQuestions, questions.all(candidate.id) as ComparedQuestion[], questionFields);
     if (sameQuestions && examFields.every(field => candidate[field] === report.exam[field]) &&
       sameOrderedRows(incomingResults, results.all(candidate.id) as SubjectResult[], resultFields) &&
-      sameOrderedRows(incomingRankings, rankings.all(candidate.id) as Ranking[], rankingFields)) {
+      sameOrderedRows(incomingRankings, rankings.all(candidate.id) as Ranking[], rankingFields) &&
+      (report.exam.exam_type === "TYT" || sameAytTracks(db, candidate.id, report.ayt_tracks ?? []))) {
       return { status: "duplicate", exam_id: candidate.id };
     }
     if (sameQuestions || normalizeTopic(candidate.name) === incomingName) collisionId = candidate.id;
@@ -91,9 +106,9 @@ function resolveLabels(db: DatabaseSync, questions: ParsedQuestion[], source: "p
   return labels;
 }
 
-export function previewTytImport(db: DatabaseSync, report: ParsedExam) {
+export function previewExamImport(db: DatabaseSync, report: ParsedExam) {
   return readTransaction(db, () => {
-    const match = findTytDuplicate(db, report);
+    const match = findDuplicate(db, report);
     const labels = resolveLabels(db, report.questions, "printed");
     const topics = new Map<string, Topic>();
     const reviewLabels = new Map<string, PrintedLabel>();
@@ -108,6 +123,11 @@ export function previewTytImport(db: DatabaseSync, report: ParsedExam) {
     }
     return { ...match, topics: [...topics.values()], review_labels: [...reviewLabels.values()], unassigned_labels: [...unassignedLabels.values()] };
   });
+}
+
+export function previewTytImport(db: DatabaseSync, report: ParsedExam) {
+  if (report.exam.exam_type !== "TYT") throw new Error("INVALID_REPORT");
+  return previewExamImport(db, report);
 }
 
 function importResult(db: DatabaseSync, status: ImportResult["status"], examId: string): ImportResult {
@@ -134,7 +154,7 @@ const firstQuestionBySubject: Partial<Record<string, number>> = {
   tyt_geometry: 31, tyt_geography: 6, tyt_philosophy: 11, tyt_religion: 16, tyt_chemistry: 8, tyt_biology: 15,
 };
 
-function verifyStoredReport(db: DatabaseSync, id: string, exam: ExamInfo) {
+function verifyStoredTytReport(db: DatabaseSync, id: string, exam: ExamInfo) {
   const actual = db.prepare(`SELECT ${answerTotals} FROM exam_questions q WHERE q.exam_id = ?`).get(id) as Counts;
   if (actual.question_count !== exam.total_questions || actual.correct_count !== exam.total_correct ||
     actual.wrong_count !== exam.total_wrong || actual.blank_count !== exam.total_blank) throw new Error("ANSWER_TOTAL_MISMATCH");
@@ -174,48 +194,81 @@ function verifyStoredReport(db: DatabaseSync, id: string, exam: ExamInfo) {
   if (results.length !== 13 || ranks.count !== 4) throw new Error("INCOMPLETE_REPORT");
 }
 
+function insertAytTracks(db: DatabaseSync, examId: string, tracks: readonly AytTrackResult[]) {
+  const insertTrack = db.prepare("INSERT INTO ayt_exam_tracks (exam_id, track, score) VALUES (?, ?, ?)");
+  const insertRanking = db.prepare(`
+    INSERT INTO ayt_exam_rankings (exam_id, track, ${rankingFields.join(", ")}) VALUES (?, ?, ?, ?, ?)
+  `);
+  for (const track of tracks) {
+    insertTrack.run(examId, track.track, track.score);
+    for (const ranking of track.rankings) {
+      insertRanking.run(examId, track.track, ...rankingFields.map(field => ranking[field]));
+    }
+  }
+}
+
+// The caller holds the write transaction for validation, deduplication, and persistence.
+export function writeExamReport(db: DatabaseSync, report: ParsedExam, examType: ExamInfo["exam_type"]): ImportResult {
+  if (!db.isTransaction) throw new Error("EXAM_IMPORT_TRANSACTION_REQUIRED");
+  const { exam, questions, subjects, rankings } = report;
+  if (exam?.exam_type !== examType || !Array.isArray(questions) || !Array.isArray(subjects) || !Array.isArray(rankings) ||
+    exam.source_pdf_path !== null) throw new Error("INVALID_REPORT");
+  if (examType === "TYT") {
+    if (exam.total_questions !== 120 || report.ayt_tracks !== undefined) throw new Error("INVALID_REPORT");
+    if (questions.length !== 120 || subjects.length !== 13 || rankings.length !== 4) throw new Error("INCOMPLETE_REPORT");
+  } else {
+    validateExam(report);
+  }
+
+  const match = findDuplicate(db, report);
+  if (match.status !== "new") return importResult(db, match.status, match.exam_id);
+
+  const { id } = db.prepare(`
+    INSERT INTO exams (${examFields.join(", ")}, report_generated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+  `).get(...examFields.map(field => exam[field]), exam.report_generated_at) as { id: string };
+
+  const labels = resolveLabels(db, questions, "corrected");
+  const insertTopic = db.prepare(`
+    INSERT INTO topics (subject_id, name, normalized_name, needs_review, group_id) VALUES (?, ?, ?, ?, ?) RETURNING id
+  `);
+  const topicIds = new Map<string, string>();
+  for (const [key, label] of labels) {
+    const topic = label.topic ?? insertTopic.get(label.subject_id, label.topic_label, label.normalized, Number(label.review), label.group) as { id: string };
+    topicIds.set(key, topic.id);
+  }
+
+  const insertQuestion = db.prepare(`
+    INSERT INTO exam_questions
+      (exam_id, question_number, subject_id, topic_id, correct_answer, selected_answer, solution_url, source_topic_label)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const question of questions) {
+    insertQuestion.run(id, question.question_number, question.subject_id, topicIds.get(labelKey(question))!, question.correct_answer,
+      question.selected_answer, question.solution_url, question.topic_label);
+  }
+
+  const insertResult = db.prepare(`INSERT INTO exam_subject_results (exam_id, ${resultFields.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const result of subjects) insertResult.run(id, ...resultFields.map(field => result[field]));
+  const insertRanking = db.prepare(`INSERT INTO exam_rankings (exam_id, ${rankingFields.join(", ")}) VALUES (?, ?, ?, ?)`);
+  for (const ranking of rankings) insertRanking.run(id, ...rankingFields.map(field => ranking[field]));
+
+  if (examType === "AYT") insertAytTracks(db, id, report.ayt_tracks!);
+  else verifyStoredTytReport(db, id, exam);
+  return importResult(db, "imported", id);
+}
+
 export function importTytExam(db: DatabaseSync, report: ParsedExam, sessionId: string): ImportResult {
+  return importExamWithSession(db, report, "TYT", sessionId);
+}
+
+export function importAytExam(db: DatabaseSync, report: ParsedExam, sessionId: string): ImportResult {
+  return importExamWithSession(db, report, "AYT", sessionId);
+}
+
+function importExamWithSession(db: DatabaseSync, report: ParsedExam, examType: ExamInfo["exam_type"], sessionId: string): ImportResult {
   return transaction(db, () => {
     assertAdminSession(db, sessionId);
-    const { exam, questions, subjects, rankings } = report;
-    if (exam?.exam_type !== "TYT" || !Array.isArray(questions) || !Array.isArray(subjects) || !Array.isArray(rankings) ||
-      exam.total_questions !== 120 || exam.source_pdf_path !== null) throw new Error("INVALID_REPORT");
-    if (questions.length !== 120 || subjects.length !== 13 || rankings.length !== 4) throw new Error("INCOMPLETE_REPORT");
-
-    const match = findTytDuplicate(db, report);
-    if (match.status !== "new") return importResult(db, match.status, match.exam_id);
-
-    const { id } = db.prepare(`
-      INSERT INTO exams (${examFields.join(", ")}, report_generated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
-    `).get(...examFields.map(field => exam[field]), exam.report_generated_at) as { id: string };
-
-    const labels = resolveLabels(db, questions, "corrected");
-    const insertTopic = db.prepare(`
-      INSERT INTO topics (subject_id, name, normalized_name, needs_review, group_id) VALUES (?, ?, ?, ?, ?) RETURNING id
-    `);
-    const topicIds = new Map<string, string>();
-    for (const [key, label] of labels) {
-      const topic = label.topic ?? insertTopic.get(label.subject_id, label.topic_label, label.normalized, Number(label.review), label.group) as { id: string };
-      topicIds.set(key, topic.id);
-    }
-
-    const insertQuestion = db.prepare(`
-      INSERT INTO exam_questions
-        (exam_id, question_number, subject_id, topic_id, correct_answer, selected_answer, solution_url, source_topic_label)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const question of questions) {
-      insertQuestion.run(id, question.question_number, question.subject_id, topicIds.get(labelKey(question))!, question.correct_answer,
-        question.selected_answer, question.solution_url, question.topic_label);
-    }
-
-    const insertResult = db.prepare(`INSERT INTO exam_subject_results (exam_id, ${resultFields.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    for (const result of subjects) insertResult.run(id, ...resultFields.map(field => result[field]));
-    const insertRanking = db.prepare(`INSERT INTO exam_rankings (exam_id, ${rankingFields.join(", ")}) VALUES (?, ?, ?, ?)`);
-    for (const ranking of rankings) insertRanking.run(id, ...rankingFields.map(field => ranking[field]));
-
-    verifyStoredReport(db, id, exam);
-    return importResult(db, "imported", id);
+    return writeExamReport(db, report, examType);
   });
 }

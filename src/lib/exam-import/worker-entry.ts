@@ -10,5 +10,5 @@ try {
   const report = parsePdf(await extractPdf(new Uint8Array(workerData.bytes)));
   parentPort!.postMessage({ report });
 } catch (error) {
-  parentPort!.postMessage({ error: error instanceof ImportError ? { code: error.code, message: error.message } : { code: "PDF", message: "PDF okunamadı. Metin içeren bireysel TYT raporunu yükleyin." } });
+  parentPort!.postMessage({ error: error instanceof ImportError ? { code: error.code, message: error.message } : { code: "PDF", message: "PDF okunamadı. Metin içeren bireysel TYT veya AYT raporunu yükleyin." } });
 }

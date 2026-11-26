@@ -7,9 +7,9 @@ import { consumeAttempt } from "@/lib/db/login-attempts";
 import { prepareReport } from "@/lib/exam-import/prepare";
 import { persistImport, previewImport, reportPayload } from "@/lib/exam-import/persist";
 import { sha256, signReceipt, readReceipt, verifyReceipt } from "@/lib/exam-import/receipt";
-import { ImportError, SUBJECTS, type Preview, type Topic } from "@/lib/exam-import/types";
+import { ImportError, AYT_SUBJECTS, SUBJECTS, type Preview, type Topic } from "@/lib/exam-import/types";
 
-export type ImportState = { error?: string; success?: string; preview?: Preview; reviewTopics?: Topic[]; unassignedTopics?: Topic[] };
+export type ImportState = { examType?: "AYT" | "TYT"; error?: string; success?: string; preview?: Preview; reviewTopics?: Topic[]; unassignedTopics?: Topic[] };
 export async function importPdf(form: FormData): Promise<ImportState> {
   const admin = await requireAdmin();
   try {
@@ -36,18 +36,19 @@ export async function importPdf(form: FormData): Promise<ImportState> {
       verifyReceipt(receipt, fileHash, reportHash, current.sessionId, secret);
       const result = persistImport(parsed, current.sessionId);
       if (result.status === "collision") return { error: "Bu rapor mevcut bir sınavla çakışıyor. Kayıtların tarihini ve sonuçlarını karşılaştırın; hiçbir kayıt değiştirilmedi." };
-      for (const path of ["/yks27/admin", "/yks27/admin/topics", "/yks27/tyt", "/yks27/tyt/dashboard", "/yks27/tyt/topics"]) revalidatePath(path);
+      revalidatePath("/yks27", "layout");
       const unassigned = result.unassigned_topics?.length ? ` ${result.unassigned_topics.length} konu grubu bekliyor.` : "";
-      return { success: result.status === "duplicate" ? "Bu rapor zaten kayıtlı. İkinci bir kayıt oluşturulmadı." : `Deneme içe aktarıldı: 120 soru, 13 ders sonucu ve 4 sıralama kaydedildi.${unassigned}`, reviewTopics: result.review_topics, unassignedTopics: result.unassigned_topics ?? [] };
+      const rankingCount = parsed.ayt_tracks?.reduce((sum, row) => sum + row.rankings.length, 0) ?? parsed.rankings.length;
+      return { examType: parsed.exam.exam_type, success: result.status === "duplicate" ? "Bu rapor zaten kayıtlı. İkinci bir kayıt oluşturulmadı." : `Deneme içe aktarıldı: ${parsed.questions.length} soru, ${parsed.subjects.length} ders sonucu ve ${rankingCount} sıralama kaydedildi.${unassigned}`, reviewTopics: result.review_topics, unassignedTopics: result.unassigned_topics ?? [] };
     }
     const existing = previewImport(parsed, current.sessionId);
     const describeLabel = (label: { subject_id: string; topic_label: string }) => {
-      const subject = SUBJECTS.find(s => s.id === label.subject_id)?.name ?? label.subject_id;
+      const subject = [...SUBJECTS, ...AYT_SUBJECTS].find(s => s.id === label.subject_id)?.name ?? label.subject_id;
       return `${subject}: ${label.topic_label}`;
     };
     const reviewTopics = [...new Set(existing.review_labels.map(describeLabel))];
     const unassignedLabels = [...new Set(existing.unassigned_labels.map(describeLabel))];
-    return { preview: { exam: parsed.exam, subjects: parsed.subjects, rankings: parsed.rankings, warnings: parsed.warnings, questionCount: parsed.questions.length, linkCount: parsed.questions.filter(q => q.solution_url).length, reviewTopics, unassignedLabels, receipt: signReceipt(fileHash, reportHash, current.sessionId, secret), duplicate: existing.status === "duplicate", collision: existing.status === "collision" } };
+    return { preview: { exam: parsed.exam, subjects: parsed.subjects, rankings: parsed.rankings, ayt_tracks: parsed.ayt_tracks, warnings: parsed.warnings, questionCount: parsed.questions.length, linkCount: parsed.questions.filter(q => q.solution_url).length, reviewTopics, unassignedLabels, receipt: signReceipt(fileHash, reportHash, current.sessionId, secret), duplicate: existing.status === "duplicate", collision: existing.status === "collision" } };
   } catch (error) {
     if (error instanceof ImportError) return { error: error.message };
     if (error instanceof Error && error.message === "ADMIN_REQUIRED") {

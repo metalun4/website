@@ -29,7 +29,7 @@ async function extractPages(bytes: Uint8Array): Promise<ExtractedPdf> {
   const timer = setTimeout(() => { expired = true; void task.destroy(); }, 15_000);
   try {
     const doc = await task.promise;
-    if (doc.numPages !== 2) throw new ImportError("FORMAT", "İki sayfalık bireysel TYT raporu gerekli.");
+    if (doc.numPages !== 2) throw new ImportError("FORMAT", "İki sayfalık bireysel TYT veya AYT raporu gerekli.");
     const pages: ExtractedPdf["pages"] = [];
     for (let n = 1; n <= 2; n++) {
       const page = await doc.getPage(n);

@@ -1,4 +1,4 @@
-import { ImportError, SUBJECTS, type Counts, type ParsedExam, type ParsedQuestion } from "./types";
+import { AYT_SUBJECTS, AYT_TRACK_SECTIONS, ImportError, SUBJECTS, type AytTrack, type Counts, type ParsedExam, type ParsedQuestion, type Ranking, type SubjectId } from "./types";
 import { isCalendarDate, normalizeTopic, solutionUrl, timestampParts } from "./normalize";
 
 function ensure(ok: unknown, message: string): asserts ok { if (!ok) throw new ImportError("VALIDATION", message); }
@@ -14,43 +14,98 @@ export function answerCounts(qs: ParsedQuestion[]): Counts {
   const wrong_count = qs.length - correct_count - blank_count;
   return { question_count: qs.length, correct_count, wrong_count, blank_count, net: correct_count - wrong_count / 4, average_net: null };
 }
+const countFields = ["question_count", "correct_count", "wrong_count", "blank_count", "net"] as const;
+function reconcile(result: Counts, questions: ParsedQuestion[], message: string) {
+  counts(result);
+  const actual = answerCounts(questions);
+  ensure(countFields.every(k => actual[k] === result[k]), message);
+}
+
+function validScore(score: number | null) {
+  return score === null || (Number.isFinite(score) && score >= 0 && score <= 9999.99);
+}
+
+function validateRankings(rankings: Ranking[]) {
+  ensure(rankings.length === 4 && new Set(rankings.map(r => r.scope)).size === 4, "Dört farklı sıralama bulunmalı.");
+  for (const r of rankings) ensure(["general", "institution", "branch", "class"].includes(r.scope) && Number.isInteger(r.rank) && Number.isInteger(r.participant_count) && r.rank > 0 && r.participant_count >= r.rank, "Sıralama ve katılımcı sayısı tutarsız.");
+}
+
 export function validateExam(report: ParsedExam): void {
   const e = report.exam;
-  ensure(e.exam_type === "TYT" && e.name.trim().length > 0 && e.name.length <= 300 && !/[\u0000\ufffd]/.test(e.name), "TYT sınav başlığı okunamadı.");
+  ensure((e.exam_type === "TYT" || e.exam_type === "AYT") && e.name.trim().length > 0 && e.name.length <= 300 && !/[\u0000\ufffd]/.test(e.name), "Sınav başlığı okunamadı.");
   ensure(isCalendarDate(e.exam_date), "Sınav tarihi geçersiz.");
   ensure(e.report_generated_at === null || timestampParts(e.report_generated_at), "Rapor oluşturulma tarihi geçersiz.");
-  ensure(e.score === null || (Number.isFinite(e.score) && e.score >= 0 && e.score <= 9999.99), "Puan geçersiz.");
-  ensure(e.total_questions === 120 && report.questions.length === 120, "TYT raporunda tam 120 soru bulunmalı.");
+  ensure(validScore(e.score), "Puan geçersiz.");
   const unique = new Set<string>();
   for (const q of report.questions) {
-    const s = SUBJECTS.find(s => s.id === q.subject_id);
-    ensure(s && s.count > 0, "Sorunun doğrudan dersi belirlenemedi.");
-    const start = q.subject_id === "tyt_geometry" ? 31 : q.subject_id === "tyt_geography" ? 6 : q.subject_id === "tyt_philosophy" ? 11 : q.subject_id === "tyt_religion" ? 16 : q.subject_id === "tyt_chemistry" ? 8 : q.subject_id === "tyt_biology" ? 15 : 1;
-    ensure(Number.isInteger(q.question_number) && q.question_number >= start && q.question_number < start + s.count, "Soru numarası ders aralığının dışında.");
+    ensure(Number.isInteger(q.question_number), "Soru numarası geçersiz.");
     const key = `${q.subject_id}:${q.question_number}`;
     ensure(!unique.has(key), "Aynı soru birden fazla kez bulundu."); unique.add(key);
     ensure((/^[A-E]$/.test(q.correct_answer) || q.correct_answer === "İPTAL") && (q.selected_answer === null || /^[A-E]$/.test(q.selected_answer)), "Cevap anahtarı eksik veya geçersiz.");
     ensure(normalizeTopic(q.topic_label).length > 0 && q.topic_label.length <= 300 && !/[\u0000\ufffd\p{Cc}]/u.test(q.topic_label), "Bir konu etiketi güvenilir şekilde okunamadı.");
     ensure(q.solution_url === null || solutionUrl(q.solution_url) === q.solution_url, "Soru çözüm bağlantısı geçersiz.");
   }
-  const all = answerCounts(report.questions);
-  counts({ ...all, correct_count: e.total_correct, wrong_count: e.total_wrong, blank_count: e.total_blank, net: e.total_net, average_net: e.average_net });
-  ensure(all.correct_count === e.total_correct && all.wrong_count === e.total_wrong && all.blank_count === e.total_blank, "Rapor toplamları tek tek soru cevaplarıyla uyuşmuyor.");
+  reconcile({ question_count: e.total_questions, correct_count: e.total_correct, wrong_count: e.total_wrong, blank_count: e.total_blank, net: e.total_net, average_net: e.average_net }, report.questions, "Rapor toplamları tek tek soru cevaplarıyla uyuşmuyor.");
+  if (e.exam_type === "AYT") return validateAyt(report);
+  ensure(e.total_questions === 120 && report.questions.length === 120, "TYT raporunda tam 120 soru bulunmalı.");
+  ensure(report.ayt_tracks === undefined, "TYT raporunda AYT puan türü geçersiz.");
+  for (const q of report.questions) {
+    const s = SUBJECTS.find(s => s.id === q.subject_id);
+    ensure(s && s.count > 0, "Sorunun doğrudan dersi belirlenemedi.");
+    const start = q.subject_id === "tyt_geometry" ? 31 : q.subject_id === "tyt_geography" ? 6 : q.subject_id === "tyt_philosophy" ? 11 : q.subject_id === "tyt_religion" ? 16 : q.subject_id === "tyt_chemistry" ? 8 : q.subject_id === "tyt_biology" ? 15 : 1;
+    ensure(q.question_number >= start && q.question_number < start + s.count, "Soru numarası ders aralığının dışında.");
+  }
   ensure(report.subjects.length === 13, "13 ders sonucu bulunmalı.");
   const results = new Set<string>();
   for (const r of report.subjects) {
-    counts(r);
     const s = SUBJECTS.find(s => s.id === r.subject_id);
     ensure(s, "Geçersiz ders sonucu.");
     const aggregate = ["tyt_social", "tyt_math", "tyt_science"].includes(s.id);
     ensure(r.result_scope === "direct" ? s.count > 0 : aggregate && r.result_scope === "aggregate", "Ders sonuç kapsamı geçersiz.");
     const key = `${s.id}:${r.result_scope}`;
     ensure(!results.has(key), "Ders sonucu tekrar ediyor."); results.add(key);
-    const ids = new Set([s.id]);
+    const ids = new Set<SubjectId>([s.id]);
     if (r.result_scope === "aggregate") for (const child of SUBJECTS) if (child.parent === s.id) ids.add(child.id);
-    const actual = answerCounts(report.questions.filter(q => ids.has(q.subject_id)));
-    ensure(["question_count", "correct_count", "wrong_count", "blank_count", "net"].every(k => actual[k as keyof Counts] === r[k as keyof Counts]), `${s.name}: ders sonucu soru cevaplarıyla uyuşmuyor.`);
+    reconcile(r, report.questions.filter(q => ids.has(q.subject_id)), `${s.name}: ders sonucu soru cevaplarıyla uyuşmuyor.`);
   }
-  ensure(report.rankings.length === 4 && new Set(report.rankings.map(r => r.scope)).size === 4, "Dört farklı sıralama bulunmalı.");
-  for (const r of report.rankings) ensure(["general", "institution", "branch", "class"].includes(r.scope) && Number.isInteger(r.rank) && Number.isInteger(r.participant_count) && r.rank > 0 && r.participant_count >= r.rank, "Sıralama ve katılımcı sayısı tutarsız.");
+  validateRankings(report.rankings);
+}
+
+function validateAyt(report: ParsedExam) {
+  ensure(report.exam.score === null && report.rankings.length === 0, "AYT puan ve sıralamaları puan türüne göre ayrılmalı.");
+  const tracks = report.ayt_tracks;
+  ensure(tracks?.length && tracks.length <= 2, "AYT raporunda SAY veya EA puan türü bulunmalı.");
+  const trackIds = new Set<AytTrack>();
+  for (const track of tracks) {
+    ensure((track.track === "SAY" || track.track === "EA") && !trackIds.has(track.track), "AYT puan türü geçersiz veya tekrarlanmış.");
+    ensure(validScore(track.score), "Puan geçersiz.");
+    validateRankings(track.rankings);
+    trackIds.add(track.track);
+  }
+  const sections = new Set(tracks.flatMap(track => [...AYT_TRACK_SECTIONS[track.track]]));
+  ensure(report.exam.total_questions === 40 * sections.size, "AYT testlerinin soru toplamı geçersiz.");
+  const results = new Map(report.subjects.map(r => [`${r.subject_id}:${r.result_scope}`, r]));
+  ensure(results.size === report.subjects.length, "Ders sonucu tekrar ediyor.");
+
+  for (const section of sections) {
+    const grouped = AYT_SUBJECTS.filter(s => s.parent === section || (s.id === section && s.count !== 0));
+    const sectionIds = new Set<SubjectId>(grouped.map(s => s.id));
+    const aggregate = results.get(`${section}:aggregate`);
+    ensure(aggregate?.question_count === 40, "AYT testinde tam 40 soru bulunmalı.");
+    reconcile(aggregate, report.questions.filter(q => sectionIds.has(q.subject_id)), `${section}: test sonucu soru cevaplarıyla uyuşmuyor.`);
+    results.delete(`${section}:aggregate`);
+    let start = 1;
+    for (const subject of grouped) {
+      const direct = results.get(`${subject.id}:direct`);
+      ensure(direct && (subject.count === null || direct.question_count === subject.count), `${subject.name}: soru sayısı geçersiz.`);
+      const questions = report.questions.filter(q => q.subject_id === subject.id);
+      reconcile(direct, questions, `${subject.name}: ders sonucu soru cevaplarıyla uyuşmuyor.`);
+      ensure(questions.every(q => q.question_number >= start && q.question_number < start + direct.question_count), `${subject.name}: soru numarası ders aralığının dışında.`);
+      start += direct.question_count;
+      results.delete(`${subject.id}:direct`);
+    }
+    ensure(start === 41, "AYT testlerinin ders aralıkları geçersiz.");
+  }
+
+  ensure(results.size === 0, "Raporun puan türlerine ait olmayan ders sonucu bulundu.");
 }
