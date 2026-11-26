@@ -110,3 +110,33 @@ export async function testAdminBrowser({ origin, cookie, examId, examName }) {
     await browser.close();
   }
 }
+
+export async function testAytUpload({ origin, cookie, fixture }) {
+  const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE || "@playwright/test");
+  const browser = await chromium.launch({ headless: true, channel: process.env.YKS_BROWSER_CHANNEL || undefined });
+  try {
+    const context = await browser.newContext();
+    const separator = cookie.indexOf("=");
+    await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1),
+      domain: new URL(origin).hostname, path: "/", httpOnly: true, secure: true }]);
+    const page = await context.newPage();
+    await page.goto(origin + "/yks27/admin");
+    await page.locator("#exam-pdf").setInputFiles(fixture);
+    await page.getByRole("button", { name: "PDF’yi önizle" }).click();
+    const preview = page.getByRole("region", { name: "İçe aktarma önizlemesi" });
+    await preview.waitFor();
+    const summary = await preview.innerText();
+    assert.match(summary, /11,50 \/ 80 net · 154,87 puan/);
+    assert.match(summary, /17,75 \/ 80 net · 174,29 puan/);
+    await preview.getByRole("rowheader", { name: "Fizik", exact: true }).waitFor();
+    await preview.getByRole("radio", { name: "Eşit Ağırlık" }).click();
+    await preview.getByRole("rowheader", { name: "Tarih-1", exact: true }).waitFor();
+    assert.equal(await preview.getByRole("rowheader", { name: "Fizik", exact: true }).count(), 0);
+    await preview.getByRole("button", { name: "Onayla ve içe aktar" }).click();
+    await page.getByRole("link", { name: "Denemeleri görüntüle" }).waitFor();
+    assert.match(await page.getByRole("status").filter({ hasText: "Deneme içe aktarıldı" }).innerText(), /120 soru/);
+    console.log("PASS: admin selects AYT PDF, switches the preview track and confirms the import.");
+  } finally {
+    await browser.close();
+  }
+}

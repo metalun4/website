@@ -391,8 +391,13 @@ try{
     assert.deepEqual([aytPreview.questionCount,aytPreview.linkCount,aytPreview.exam.total_net],[120,120,21.25]);
     assert.deepEqual(aytPreview.ayt_tracks?.map(track=>[track.track,track.score,track.rankings[0].rank]),[["SAY",154.87,1753],["EA",174.29,1548]]);
     assert.equal(examCount(),0,"AYT preview does not write an exam");
-    const imported=actionResult(await(await uploadAyt(admin,"confirm",aytPreview.receipt)).text());
-    assert.match(imported.success??imported.error,/120 soru/);
+    if (process.env.YKS_RUN_BROWSER === "1" || process.env.YKS_PLAYWRIGHT_MODULE) {
+      const { testAytUpload } = await import("./test-admin-browser.mjs");
+      await testAytUpload({ origin, cookie: admin, fixture: aytFixture });
+    } else {
+      const imported = actionResult(await (await uploadAyt(admin, "confirm", aytPreview.receipt)).text());
+      assert.match(imported.success ?? imported.error, /120 soru/);
+    }
     assert.equal(examCount(),1,"Both AYT tracks share one exam");
     const ayt=db.prepare("SELECT id, name FROM exams WHERE exam_type = 'AYT'").get();
     assert.ok(ayt);
