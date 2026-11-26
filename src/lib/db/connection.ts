@@ -3,9 +3,9 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:f
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, timestampParts } from "../exam-import/normalize";
-import { seedCurriculum } from "./seed";
+import { seedAytCurriculum, seedCurriculum } from "./seed";
 
-const migrations = ["001-app.sql", "002-auth.sql", "003-coach-context.sql"];
+const migrations = ["001-app.sql", "002-auth.sql", "003-coach-context.sql", "004-ayt.sql"];
 export const SCHEMA_VERSION = migrations.length;
 const applicationId = 0x594b5332; // YKS2
 const examTables = [
@@ -15,6 +15,7 @@ const examTables = [
 const authTables = ["auth_user", "auth_account", "auth_session", "auth_verification"];
 // Added by migration 3. Version 1 and 2 databases are upgraded in place, so they must not require these tables yet.
 const coachContextTables = ["exam_annotations", "tyt_goals"];
+const aytTables = ["ayt_exam_tracks", "ayt_exam_rankings", "ayt_goals"];
 const appDatabase = globalThis as typeof globalThis & { yksDatabase?: DatabaseSync };
 const controlChars = /\p{Cc}/u;
 
@@ -75,6 +76,7 @@ function verifySchema(db: DatabaseSync, allowEmpty: boolean) {
         ...examTables,
         ...(version >= 2 ? authTables : []),
         ...(version >= 3 ? coachContextTables : []),
+        ...(version >= 4 ? aytTables : []),
       ];
       if (required.every(table => tables.has(table))) return version;
     }
@@ -91,6 +93,7 @@ function migrate(db: DatabaseSync, version: number, seed: boolean) {
       db.exec(readFileSync(join(process.cwd(), "db", "migrations", file), "utf8"));
     }
     if (previous === 0 && seed) seedCurriculum(db);
+    if (previous < 4 && seed) seedAytCurriculum(db);
     db.exec(`PRAGMA application_id = ${applicationId}; PRAGMA user_version = ${migrations.length};`);
   });
 }

@@ -86,6 +86,24 @@ function databaseOperation(operation: "backup" | "restore", source: string, targ
   });
 }
 
+function removeAytSchema(db: DatabaseSync) {
+  db.exec(`
+    DROP TRIGGER ayt_exam_track_update_check;
+    DROP TABLE ayt_exam_rankings;
+    DROP TABLE ayt_exam_tracks;
+    DROP TABLE ayt_goals;
+  `);
+}
+
+function priorAppRows(db: DatabaseSync, tableNames: string[]) {
+  return tableNames.map(table => {
+    const filter = table === "subjects" ? "WHERE exam_type = 'TYT'"
+      : table === "topic_groups" || table === "topic_aliases" ? "WHERE subject_id IN (SELECT id FROM subjects WHERE exam_type = 'TYT')"
+        : "";
+    return db.prepare(`SELECT * FROM ${table} ${filter} ORDER BY rowid`).all();
+  });
+}
+
 test("SQLite backup restores application records and committed WAL data without overwriting", async () => {
   const directory = mkdtempSync(join(tmpdir(), "website-import-"));
   try {
@@ -175,11 +193,11 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
   try {
     const target = join(directory, "legacy.sqlite");
     const snapshot = createFixture(target);
-    const appRows = (db: DatabaseSync) => Object.keys(snapshot.tables).map(name => db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
+    const appRows = (db: DatabaseSync) => priorAppRows(db, Object.keys(snapshot.tables));
     const legacy = openDatabase(target);
     let original;
     try {
-      // The additive second and third migrations own only the auth and coach context tables.
+      removeAytSchema(legacy);
       legacy.exec(`
         DROP TABLE auth_account;
         DROP TABLE auth_session;
@@ -212,16 +230,16 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("SQLite upgrades a version-two database to the coach context tables without changing any row", async () => {
+test("SQLite upgrades a version-two database and preserves existing application rows", async () => {
   const directory = mkdtempSync(join(tmpdir(), "website-coach-"));
   try {
     const target = join(directory, "version-two.sqlite");
     const snapshot = createFixture(target);
-    const appRows = (db: DatabaseSync) => Object.keys(snapshot.tables).map(name => db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
+    const appRows = (db: DatabaseSync) => priorAppRows(db, [...Object.keys(snapshot.tables), "auth_user", "auth_account"]);
     const current = openDatabase(target);
     let original;
     try {
-      // The third migration owns only the annotation and target tables, so removing them leaves a valid version-two file.
+      removeAytSchema(current);
       current.exec(`
         DROP TABLE exam_annotations;
         DROP TABLE tyt_goals;
@@ -232,7 +250,7 @@ test("SQLite upgrades a version-two database to the coach context tables without
 
     const upgraded = openDatabase(target);
     try {
-      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 3);
+      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
       assert.deepEqual(appRows(upgraded), original);
       for (const table of ["exam_annotations", "tyt_goals"]) {
         const row = upgraded.prepare(`SELECT strict FROM pragma_table_list WHERE schema = 'main' AND name = '${table}'`).get();
@@ -242,5 +260,47 @@ test("SQLite upgrades a version-two database to the coach context tables without
       assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
       assert.deepEqual(readTopicAnalysis(upgraded, null), parseTopicAnalysis(snapshot.topics));
     } finally { upgraded.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("SQLite upgrades version three without changing existing study group IDs or coach records", () => {
+  const directory = mkdtempSync(join(tmpdir(), "website-ayt-"));
+  try {
+    const target = join(directory, "version-three.sqlite");
+    const snapshot = createFixture(target);
+    const legacy = openDatabase(target);
+    let groupId;
+    try {
+      removeAytSchema(legacy);
+      const examId = snapshot.tables.exams[0].id;
+      legacy.prepare("INSERT INTO exam_annotations (exam_id, note) VALUES (?, 'Preserve coach note')").run(examId);
+      legacy.exec(`
+        PRAGMA user_version = 3;
+        INSERT INTO tyt_goals (id, target_net) VALUES (1, 110);
+        INSERT INTO subjects (id, name, exam_type, display_order) VALUES ('ayt_math', 'Matematik', 'AYT', 5);
+      `);
+      const group = legacy.prepare(`
+        INSERT INTO topic_groups (subject_id, name, normalized_name, display_order)
+        VALUES ('ayt_math', 'Temel matematik bilgileri ve sayılar', 'temel matematik bilgileri ve sayılar', 1)
+        RETURNING id
+      `).get()!;
+      groupId = group.id;
+      legacy.prepare("INSERT INTO topic_group_study (group_id, completed_on) VALUES (?, '2026-10-01')").run(groupId);
+    } finally { legacy.close(); }
+
+    for (const open of [openDatabase, openReadOnlyDatabase]) {
+      const upgraded = open(target);
+      try {
+        assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
+        assert.equal(upgraded.prepare("SELECT note FROM exam_annotations").get()?.note, "Preserve coach note");
+        assert.equal(upgraded.prepare("SELECT target_net FROM tyt_goals").get()?.target_net, 110);
+        assert.equal(upgraded.prepare(`
+          SELECT count(*) AS count FROM topic_groups g JOIN subjects s ON s.id = g.subject_id WHERE s.exam_type = 'AYT'
+        `).get()?.count, 189);
+        assert.equal(resolveTopicGroup(upgraded, "ayt_math", "Sayı Kümeleri"), groupId);
+        assert.equal(upgraded.prepare("SELECT completed_on FROM topic_group_study WHERE group_id = ?").get(groupId)?.completed_on, "2026-10-01");
+        assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
+      } finally { upgraded.close(); }
+    }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

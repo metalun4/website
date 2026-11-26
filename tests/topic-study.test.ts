@@ -344,11 +344,7 @@ test("study writes roll back a failed row and TYT mutations reject AYT groups", 
   const before = catalog();
   assert.throws(() => save([ids[0], ids[1]], "2020-11-10", true), /Blocked study insert/);
   assert.deepEqual(catalog(), before, "A failed second row rolls back a successful first insert");
-  db.exec(`
-    INSERT INTO subjects (id, name, exam_type, expected_questions, display_order) VALUES ('ayt_math', 'AYT Math', 'AYT', 40, 13);
-    INSERT INTO topic_groups (subject_id, name, normalized_name, display_order) VALUES ('ayt_math', 'Kümeler', normalize_topic_label('Kümeler'), 1);
-  `);
-  const aytGroup = db.prepare("SELECT id FROM topic_groups WHERE subject_id = 'ayt_math'").get()?.id as string;
+  const aytGroup = db.prepare("SELECT id FROM topic_groups WHERE subject_id = 'ayt_math' ORDER BY display_order LIMIT 1").get()!.id as string;
   assert.throws(() => setStudyGroups(db, adminSessionId, { groupIds: [aytGroup], completedOn: "2020-11-10", overwrite: true, examType: "TYT" }), /GROUP_NOT_FOUND/);
   assert.equal(save([aytGroup], "2020-11-10").saved, 1);
   assert.throws(() => clearStudyGroup(db, adminSessionId, aytGroup, "TYT"), /GROUP_NOT_FOUND/);

@@ -15,14 +15,14 @@ const SUBJECT_HEADINGS: Record<string, string> = {
 
 export type CurriculumGroup = { subjectId: string; name: string; displayOrder: number };
 
-export function parseCurriculum(markdown: string): CurriculumGroup[] {
+export function parseCurriculum(markdown: string, subjectHeadings: Readonly<Record<string, string>> = SUBJECT_HEADINGS): CurriculumGroup[] {
   const groups: CurriculumGroup[] = [];
   let subjectId: string | null = null;
   let displayOrder = 0;
   for (const line of markdown.split(/\r?\n/)) {
     if (line.startsWith("## ")) {
       const title = line.slice(3).split(" — ")[0]?.trim() ?? "";
-      subjectId = SUBJECT_HEADINGS[title] ?? null;
+      subjectId = Object.hasOwn(subjectHeadings, title) ? subjectHeadings[title] : null;
       displayOrder = 0;
       continue;
     }

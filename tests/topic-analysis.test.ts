@@ -184,7 +184,10 @@ test("curriculum seed, matching, aggregation, reclassification, and permissions"
   const { db, adminSessionId } = setupTopicDatabase(t, path);
   t.after(() => rmSync(directory, { recursive: true, force: true }));
 
-  const groups = db.prepare("SELECT subject_id, name, display_order FROM topic_groups ORDER BY subject_id, display_order").all();
+  const groups = db.prepare(`
+    SELECT g.subject_id, g.name, g.display_order FROM topic_groups g JOIN subjects s ON s.id = g.subject_id
+    WHERE s.exam_type = 'TYT' ORDER BY g.subject_id, g.display_order
+  `).all();
   assert.deepEqual(groups.map(row => ({ ...row })), [...curriculum]
     .sort((a, b) => a.subjectId.localeCompare(b.subjectId) || a.displayOrder - b.displayOrder)
     .map(group => ({ subject_id: group.subjectId, name: group.name, display_order: group.displayOrder })));

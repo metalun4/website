@@ -140,9 +140,8 @@ test("six PDF imports preserve exam, question, subject and ranking values and re
   assert.throws(() => updateLink.run("https://example.test/\nsolution", cross.id), /CHECK/);
   assert.throws(() => db.exec("UPDATE subjects SET exam_type = 'AYT' WHERE id = 'tyt_turkish'"), /SUBJECT_DEFINITION_IN_USE/);
   assert.throws(() => db.prepare("UPDATE exams SET exam_type = 'AYT' WHERE id = ?").run(cross.exam_id), /SUBJECT_EXAM_TYPE/);
-  db.exec("INSERT INTO subjects VALUES ('ayt_math', 'Matematik', 'AYT', NULL, NULL, 20)");
   db.exec("INSERT INTO topics (subject_id, name, normalized_name) VALUES ('ayt_math', 'Fonksiyonlar', 'fonksiyonlar')");
-  assert.throws(() => db.exec("INSERT INTO subjects VALUES ('ayt_geometry', 'Geometri', 'AYT', 'tyt_math', NULL, 21)"), /SUBJECT_EXAM_TYPE/);
+  assert.throws(() => db.exec("INSERT INTO subjects VALUES ('invalid_geometry', 'Geometri', 'AYT', 'tyt_math', NULL, 21)"), /SUBJECT_EXAM_TYPE/);
   db.prepare("DELETE FROM auth_session WHERE id = ?").run(admin);
   assert.throws(() => importTytExam(db, first, admin), /ADMIN_REQUIRED/);
 });
@@ -218,9 +217,9 @@ test("fresh curriculum, strict data and migration initialization are durable acr
     fresh.close();
     await rm(directory, { recursive: true, force: true });
   });
-  assert.equal(rowCount(fresh, "subjects"), 12);
-  assert.equal(rowCount(fresh, "topic_groups"), 154);
-  assert.equal(rowCount(fresh, "topic_aliases"), 260);
+  assert.equal(rowCount(fresh, "subjects"), 22);
+  assert.equal(rowCount(fresh, "topic_groups"), 154 + 189);
+  assert.equal(fresh.prepare("SELECT count(*) AS n FROM topic_aliases a JOIN subjects s ON s.id = a.subject_id WHERE s.exam_type = 'TYT'").get()?.n, 260);
   if (process.platform === "linux") assert.equal((await stat(freshPath)).mode & 0o777, 0o600);
   assert.equal(fresh.prepare("SELECT normalize_topic_label(?) AS value").get("  ＩŞIK\u00a0İLİŞKİSİ  ")!.value, "ışık ilişkisi");
   assert.equal(fresh.prepare("SELECT instant_key(?) > instant_key(?) AS later")
