@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
-import { AdvancedAnalytics, type AnalyticsExam } from "@/app/yks27/tyt/analytics";
+import { AdvancedAnalytics, metricForSubject, type AnalyticsExam } from "@/app/yks27/tyt/analytics";
 import { chartModel, chartScaleDomain, chartValue } from "@/app/yks27/tyt/chart-model";
 import { chartYDomain, movingAverage3, visibleSlice } from "@/app/yks27/tyt/data";
 
@@ -78,6 +78,20 @@ test("advanced analytics starts as three single-metric sections", () => {
   assert.ok(rects.length > 0);
   assert.ok(rects.every(rect => !rect.includes("tabindex")));
   assert.equal(html.includes('stroke-opacity="0.62"'), false);
+});
+
+test("subject performance explains why fen and sosyal default to the relative metric", () => {
+  const html = renderToStaticMarkup(createElement(AdvancedAnalytics, { exams: analyticsExams() }));
+  assert.match(html, /Fen ve sosyalde ortalama küçük olduğu için endeks çok oynar; bu derslerde göreli net varsayılandır\./);
+});
+
+test("choosing fen or sosyal switches the subject metric to relative, other subjects keep the selected metric", () => {
+  assert.equal(metricForSubject("fen", "index"), "relative");
+  assert.equal(metricForSubject("sosyal", "index"), "relative");
+  assert.equal(metricForSubject("fen", "relative"), "relative");
+  assert.equal(metricForSubject("turkce", "index"), "index");
+  assert.equal(metricForSubject("matematik", "index"), "index");
+  assert.equal(metricForSubject("turkce", "relative"), "relative");
 });
 
 test("a shortened window says the moving average still uses earlier exams", () => {

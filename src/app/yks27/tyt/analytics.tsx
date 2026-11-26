@@ -56,6 +56,18 @@ function subjectAt(key: SubjectKey) {
   return { index: index < 0 ? 0 : index, subject: subjects[index < 0 ? 0 : index] };
 }
 
+type SubjectMetric = (typeof subjectMetrics)[number]["value"];
+const smallAverageSubjects: readonly SubjectKey[] = ["fen", "sosyal"];
+
+export function isSmallAverageSubject(key: SubjectKey) {
+  return smallAverageSubjects.includes(key);
+}
+
+/** Fen and sosyal have small averages, so selecting them switches to the relative metric. */
+export function metricForSubject(key: SubjectKey, current: SubjectMetric): SubjectMetric {
+  return isSmallAverageSubject(key) ? "relative" : current;
+}
+
 function AnalyticsSection({ title, description, controls, children, note }: {
   title: string;
   description: string;
@@ -112,6 +124,11 @@ function SubjectPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
   const [metric, setMetric] = useState<(typeof subjectMetrics)[number]["value"]>("relative");
   const [subjectKey, setSubjectKey] = useState<SubjectKey>(subjects[0].key);
   const { index, subject } = subjectAt(subjectKey);
+  const showSmallAverageHint = metric === "index" && isSmallAverageSubject(subjectKey);
+  function chooseSubject(key: SubjectKey) {
+    setSubjectKey(key);
+    setMetric(current => metricForSubject(key, current));
+  }
   const reference = metric === "relative" ? 0 : 100;
   const domain = chartScaleDomain(exams.flatMap(exam => exam.subjects.map(item => item[metric])), undefined, reference);
   const values = exams.map(exam => exam.subjects[index]?.[metric] ?? null);
@@ -135,11 +152,14 @@ function SubjectPerformance({ exams }: { exams: readonly AnalyticsExam[] }) {
       };
   return <AnalyticsSection
     title="Ders performansı"
-    description="Bir ders ve bir metrik seç. Değerler o dersin kendi ortalamasına göredir. Ders değiştirmek ölçeği değiştirmez."
-    controls={<div className="grid min-w-0 gap-4 xl:grid-cols-2">
-      <SegmentedControl label="Metrik" value={metric} options={subjectMetrics} onChange={setMetric} />
-      <SegmentedControl label="Ders" value={subjectKey} options={subjectOptions} onChange={setSubjectKey} />
-    </div>}
+    description="Bir ders ve bir metrik seç. Değerler o dersin kendi ortalamasına göredir. Ders değiştirmek ölçeği değiştirmez. Fen ve sosyalde ortalama küçük olduğu için endeks çok oynar; bu derslerde göreli net varsayılandır."
+    controls={<>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <SegmentedControl label="Metrik" value={metric} options={subjectMetrics} onChange={setMetric} />
+        <SegmentedControl label="Ders" value={subjectKey} options={subjectOptions} onChange={chooseSubject} />
+      </div>
+      {showSmallAverageHint ? <p className="mt-3 text-xs leading-5 text-muted">Bu derste ortalama küçük; endeksteki büyük oynamalar az sayıda soruyla oluşabilir.</p> : null}
+    </>}
   >
     <Chart exams={exams} {...view} />
   </AnalyticsSection>;
