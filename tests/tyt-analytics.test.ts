@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 import { AdvancedAnalytics, metricForSubject, type AnalyticsExam } from "@/app/yks27/tyt/analytics";
-import { chartModel, chartScaleDomain, chartValue, rankScaleDomain } from "@/app/yks27/tyt/chart-model";
+import { chartModel, chartScaleDomain } from "@/app/yks27/tyt/chart-model";
 import { chartYDomain, movingAverage3, visibleSlice } from "@/app/yks27/tyt/data";
 
 test("SMA-3 waits for three consecutive finite results and never treats gaps as zero", () => {
@@ -147,40 +147,4 @@ test("chart axes keep the reference label, inset markers, and show the year only
   const ys = referenced.series[0].points.map(point => point.cy);
   assert.ok(Math.min(...ys) > referenced.top);
   assert.ok(Math.max(...ys) < referenced.height - referenced.bottom);
-});
-
-test("ranking charts can invert the axis so a smaller rank is drawn higher, with whole-number labels", () => {
-  const exams = [
-    { id: "a", name: "A", date: "2025-09-01" },
-    { id: "b", name: "B", date: "2026-06-01" },
-  ];
-  const values = [400000, 300000];
-  const plain = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values }], width: 640 });
-  assert.ok(plain.series[0].points[0].cy < plain.series[0].points[1].cy, "Default axes keep larger values higher");
-
-  const inverted = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values }], width: 640, invert: true, decimals: 0 });
-  assert.ok(inverted.series[0].points[1].cy < inverted.series[0].points[0].cy, "The smaller rank is drawn higher");
-  assert.ok(inverted.ticks.length > 1);
-  assert.ok(inverted.ticks.every(tick => !tick.label.includes(",")), "Whole-number tick labels have no decimal part");
-  assert.equal(chartValue(364289, "", 0), "364.289");
-  assert.equal(chartValue(364289.5, "", 0).includes(","), false);
-  assert.equal(chartValue(0.5, " net"), "0,50 net", "Existing callers keep two decimals by default");
-  assert.equal(chartValue(null, "", 0), "Veri yok");
-});
-
-test("inverted rank axes never reach zero or below, even when padding or nice rounding would", () => {
-  const [low, high] = rankScaleDomain([364289, 340000]);
-  assert.ok(low >= 1, "The lower bound stays at or above the first rank");
-  assert.ok(high > 364289, "The domain still contains the largest rank");
-  const small = rankScaleDomain([2, 3]);
-  assert.ok(small[0] >= 1, "Small ranks are floored at 1, not 0");
-  assert.ok(small[1] > 3);
-  const exams = [
-    { id: "a", name: "A", date: "2025-09-01" },
-    { id: "b", name: "B", date: "2026-06-01" },
-  ];
-  const model = chartModel({ exams, series: [{ label: "Sıralama", color: "red", values: [2, 3] }], width: 640, invert: true, decimals: 0 });
-  assert.ok(model.ticks.length > 0);
-  assert.ok(model.ticks.every(tick => tick.value >= 1), "No tick below 1 is drawn on a rank axis");
-  assert.equal(rankScaleDomain([null, null]).length, 2);
 });

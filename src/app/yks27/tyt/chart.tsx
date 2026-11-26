@@ -36,12 +36,11 @@ const ChartGeometry = memo(function ChartGeometry({ model, exams, onPoint }: {
   </g>;
 });
 
-const ChartTable = memo(function ChartTable({ title, exams, series, unit, decimals }: {
+const ChartTable = memo(function ChartTable({ title, exams, series, unit }: {
   title: string;
   exams: readonly ChartExam[];
   series: readonly Series[];
   unit: string;
-  decimals: number;
 }) {
   return <details className="mt-2 border-t border-border text-xs">
     <summary className="flex min-h-11 cursor-pointer items-center font-medium text-accent">Verileri tablo olarak göster</summary>
@@ -53,13 +52,13 @@ const ChartTable = memo(function ChartTable({ title, exams, series, unit, decima
           {exam.muted ? <span className="block text-subtle">Trendden hariç</span> : null}
           {exam.note ? <span className="block break-words text-subtle">Not: {clipNote(exam.note)}</span> : null}
         </th>
-        {series.map(item => <td key={item.label} className="p-2 text-right whitespace-nowrap tabular-nums">{chartValue(item.values[index], unit, decimals)}</td>)}
+        {series.map(item => <td key={item.label} className="p-2 text-right whitespace-nowrap tabular-nums">{chartValue(item.values[index], unit)}</td>)}
       </tr>)}</tbody>
     </Table>
   </details>;
 });
 
-export default function Chart({ exams, title, description, series, unit = "", domain, reference, referenceNote, invert = false, decimals = 2 }: {
+export default function Chart({ exams, title, description, series, unit = "", domain, reference, referenceNote }: {
   exams: readonly ChartExam[];
   title: string;
   description: ReactNode;
@@ -68,8 +67,6 @@ export default function Chart({ exams, title, description, series, unit = "", do
   domain?: readonly [number, number];
   reference?: number;
   referenceNote?: string;
-  invert?: boolean;
-  decimals?: number;
 }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
@@ -78,7 +75,7 @@ export default function Chart({ exams, title, description, series, unit = "", do
   const [width, setWidth] = useState(560);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const model = useMemo(() => chartModel({ exams, series, width, unit, domain, reference, invert, decimals }), [exams, series, width, unit, domain, reference, invert, decimals]);
+  const model = useMemo(() => chartModel({ exams, series, width, unit, domain, reference }), [exams, series, width, unit, domain, reference]);
   const active = model.columns.find(column => column.id === activeId) ?? null;
   const activeIndex = active ? model.columns.indexOf(active) : -1;
   const activeExam = activeIndex >= 0 ? exams[activeIndex] : null;
@@ -196,13 +193,13 @@ export default function Chart({ exams, title, description, series, unit = "", do
       {active ? <div className="pointer-events-none absolute top-1.5 z-2 max-w-[94%] rounded-lg border border-subtle bg-surface p-3 text-xs text-foreground shadow-lg shadow-foreground/10" aria-hidden="true" style={{ left: `clamp(0px, calc(${(active.x / model.width) * 100}% - ${tooltipWidth / 2}px), calc(100% - ${tooltipWidth}px))`, width: tooltipWidth }}>
         <Link href={`/yks27/tyt/${active.id}`} prefetch={false} tabIndex={-1} className="yks-action-link pointer-events-auto block break-words text-xs font-semibold hover:underline">{active.name}</Link>
         <small className="mt-1 mb-2.5 block text-subtle">{active.dateText}</small>
-        {series.map((item, index) => <div className="mt-2 flex justify-between gap-2.5" key={item.label}><span className="flex min-w-0 items-center gap-1.5 text-muted"><SeriesSwatch series={item} index={index} /><span className="break-words">{item.label}</span></span><b className="shrink-0 font-medium tabular-nums">{chartValue(item.values[activeIndex], unit, decimals)}</b></div>)}
+        {series.map((item, index) => <div className="mt-2 flex justify-between gap-2.5" key={item.label}><span className="flex min-w-0 items-center gap-1.5 text-muted"><SeriesSwatch series={item} index={index} /><span className="break-words">{item.label}</span></span><b className="shrink-0 font-medium tabular-nums">{chartValue(item.values[activeIndex], unit)}</b></div>)}
         {activeExam?.muted ? <p className="mt-2 text-subtle">Trendden hariç</p> : null}
         {activeExam?.note ? <p className="mt-2 break-words whitespace-pre-line text-muted">Not: {clipNote(activeExam.note)}</p> : null}
       </div> : null}
     </div>
     <p className="sr-only" aria-live="polite">{active ? announcement : ""}</p>
-    <ChartTable title={title} exams={exams} series={series} unit={unit} decimals={decimals} />
+    <ChartTable title={title} exams={exams} series={series} unit={unit} />
   </article>;
 }
 

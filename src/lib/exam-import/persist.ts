@@ -4,7 +4,7 @@ import { getDatabase, readTransaction } from "../db/connection";
 import { importTytExam, previewTytImport } from "../db/exam-import";
 import type { ParsedExam } from "./types";
 
-export const reportPayload = (r: ParsedExam) => ({ exam: r.exam, subjects: r.subjects, rankings: r.rankings, questions: r.questions, estimates: r.estimates ?? [] });
+export const reportPayload = (r: ParsedExam) => ({ exam: r.exam, subjects: r.subjects, rankings: r.rankings, questions: r.questions });
 export function previewImport(r: ParsedExam, sessionId: string) {
   const db = getDatabase();
   return readTransaction(db, () => {

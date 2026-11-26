@@ -58,8 +58,8 @@ export type ChartModel = {
 const linePatterns = [undefined, "7 4", "2 4", "10 3 2 3"];
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
-export function chartValue(value: number | null | undefined, unit = "", decimals = 2) {
-  return finite(value) ? `${number(value, decimals)}${unit}` : "Veri yok";
+export function chartValue(value: number | null | undefined, unit = "") {
+  return finite(value) ? `${number(value, 2)}${unit}` : "Veri yok";
 }
 
 /** Pads and rounds the axis unless a fixed domain already contains the data. */
@@ -68,21 +68,6 @@ export function chartScaleDomain(samples: readonly (number | null)[], fixed?: re
   if (fixed && y0 === fixed[0] && y1 === fixed[1]) return [y0, y1];
   const [low, high] = scaleLinear().domain([y0, y1]).nice(4).domain();
   return [low, high];
-}
-
-/**
- * Domain for inverted rankings. A rank starts at 1, so the lower bound never goes below 1: a padded or nice lower bound
- * that would be 0 or negative falls back to the smallest value floored to a round step.
- */
-export function rankScaleDomain(samples: readonly (number | null)[], fixed?: readonly [number, number], reference?: number): [number, number] {
-  const [low, high] = chartScaleDomain(samples, fixed, reference);
-  if (fixed && low === fixed[0] && high === fixed[1]) return [low, high];
-  if (low >= 1) return [low, high];
-  const values = [...samples, reference].filter(finite);
-  if (!values.length) return [1, Math.max(2, high)];
-  const dataMin = Math.min(...values);
-  const step = 10 ** Math.floor(Math.log10(Math.max(1, high - dataMin)));
-  return [Math.max(1, Math.floor(dataMin / step) * step), high];
 }
 
 export function seriesPaint(series: Series, index: number) {
@@ -102,16 +87,13 @@ function axisAnchor(x: number, label: string, width: number): "start" | "middle"
   return "middle";
 }
 
-export function chartModel({ exams, series, width, unit = "", domain, reference, invert = false, decimals = 2 }: {
+export function chartModel({ exams, series, width, unit = "", domain, reference }: {
   exams: readonly ChartExam[];
   series: readonly Series[];
   width: number;
   unit?: string;
   domain?: readonly [number, number];
   reference?: number;
-  /** Smaller values are drawn higher, for rankings where a lower number is better. */
-  invert?: boolean;
-  decimals?: number;
 }): ChartModel {
   const top = 16;
   const right = 16;
@@ -120,8 +102,8 @@ export function chartModel({ exams, series, width, unit = "", domain, reference,
   const inset = 8;
   const samples = series.flatMap(item => item.values);
   const hasPoint = samples.some(finite);
-  const [y0, y1] = invert ? rankScaleDomain(samples, domain, reference) : chartScaleDomain(samples, domain, reference);
-  const yScale = scaleLinear().domain([y0, y1]).range(invert ? [top + inset, height - bottom - inset] : [height - bottom - inset, top + inset]);
+  const [y0, y1] = chartScaleDomain(samples, domain, reference);
+  const yScale = scaleLinear().domain([y0, y1]).range([height - bottom - inset, top + inset]);
   const y = (value: number) => yScale(value);
   let tickValues = yScale.ticks(4);
   if (finite(reference)) {
@@ -133,7 +115,7 @@ export function chartModel({ exams, series, width, unit = "", domain, reference,
   const ticks = tickValues.map(value => ({
     value,
     y: y(value),
-    label: chartValue(value, unit, decimals),
+    label: chartValue(value, unit),
     grid: !finite(reference) || Math.abs(value - reference) > 1e-6,
   }));
   const labelWidth = ticks.reduce((max, tick) => Math.max(max, textWidth(tick.label)), 0);
@@ -171,7 +153,7 @@ export function chartModel({ exams, series, width, unit = "", domain, reference,
     const fullDate = dateLabel(exam.date);
     const axisLabel = showLabel ? (showYear ? fullDate : fullDate.slice(0, 5)) : null;
     const flags = `${exam.muted ? ". Trendden hariç" : ""}${exam.note ? `. Not: ${clipNote(exam.note)}` : ""}`;
-    const summary = `${exam.name}, ${fullDate}. ${series.map(item => `${item.label}: ${chartValue(item.values[index], unit, decimals)}`).join(". ")}${flags}`;
+    const summary = `${exam.name}, ${fullDate}. ${series.map(item => `${item.label}: ${chartValue(item.values[index], unit)}`).join(". ")}${flags}`;
     return {
       id: exam.id,
       name: exam.name,

@@ -29,7 +29,7 @@ export function studyReportFixture() {
   const exam: ExamDetail = {
     id: analysis.examId, name: "Deneme", exam_date: analysis.examDate, institution_name: null, class_label: null,
     score: null, total_questions: questions.length, total_correct: 6, total_wrong: 3, total_blank: 1, total_net: 5.25, average_net: null,
-    exam_subject_results: results, exam_rankings: [], exam_rank_estimates: [], exam_questions: questions,
+    exam_subject_results: results, exam_rankings: [], exam_questions: questions,
     note: null, excluded: false,
   };
   return { analysis, exam };

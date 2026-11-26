@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeTopic, truncated } from "../exam-import/normalize";
-import type { Counts, ExamInfo, ImportResult, ParsedExam, ParsedQuestion, RankEstimate, Ranking, SubjectResult, Topic } from "../exam-import/types";
+import type { Counts, ExamInfo, ImportResult, ParsedExam, ParsedQuestion, Ranking, SubjectResult, Topic } from "../exam-import/types";
 import { assertAdminSession } from "./admin-session";
 import { readTransaction, transaction } from "./connection";
 import { resolveTopicGroup } from "./topic-groups";
@@ -110,19 +110,6 @@ export function previewTytImport(db: DatabaseSync, report: ParsedExam) {
   });
 }
 
-// Estimates never take part in duplicate or collision detection. A repeated upload
-// only fills or corrects them: rows that the upload lacks are kept, and only changed values count.
-function upsertRankEstimates(db: DatabaseSync, examId: string, estimates: RankEstimate[]): number {
-  const upsert = db.prepare(`
-    INSERT INTO exam_rank_estimates (exam_id, year, estimated_rank) VALUES (?, ?, ?)
-    ON CONFLICT (exam_id, year) DO UPDATE SET estimated_rank = excluded.estimated_rank
-    WHERE exam_rank_estimates.estimated_rank <> excluded.estimated_rank
-  `);
-  let changed = 0;
-  for (const estimate of estimates) changed += Number(upsert.run(examId, estimate.year, estimate.rank).changes);
-  return changed;
-}
-
 function importResult(db: DatabaseSync, status: ImportResult["status"], examId: string): ImportResult {
   const topics = db.prepare(`
     SELECT DISTINCT t.id, t.subject_id, t.name, t.normalized_name, t.needs_review, t.group_id
@@ -196,11 +183,7 @@ export function importTytExam(db: DatabaseSync, report: ParsedExam, sessionId: s
     if (questions.length !== 120 || subjects.length !== 13 || rankings.length !== 4) throw new Error("INCOMPLETE_REPORT");
 
     const match = findTytDuplicate(db, report);
-    if (match.status === "duplicate") {
-      const estimates_updated = upsertRankEstimates(db, match.exam_id, report.estimates ?? []);
-      return { ...importResult(db, "duplicate", match.exam_id), estimates_updated };
-    }
-    if (match.status === "collision") return importResult(db, "collision", match.exam_id);
+    if (match.status !== "new") return importResult(db, match.status, match.exam_id);
 
     const { id } = db.prepare(`
       INSERT INTO exams (${examFields.join(", ")}, report_generated_at)
@@ -231,7 +214,6 @@ export function importTytExam(db: DatabaseSync, report: ParsedExam, sessionId: s
     for (const result of subjects) insertResult.run(id, ...resultFields.map(field => result[field]));
     const insertRanking = db.prepare(`INSERT INTO exam_rankings (exam_id, ${rankingFields.join(", ")}) VALUES (?, ?, ?, ?)`);
     for (const ranking of rankings) insertRanking.run(id, ...rankingFields.map(field => ranking[field]));
-    upsertRankEstimates(db, id, report.estimates ?? []);
 
     verifyStoredReport(db, id, exam);
     return importResult(db, "imported", id);

@@ -18,7 +18,7 @@ import { AnswerDistribution } from "./answer-distribution";
 import { LostNet, type StudyPriority } from "./lost-net";
 import { StudyDashboardSummary } from "./study-summary";
 import { SubjectHeatmap } from "./subject-heatmap";
-import { ScoreRankTrend } from "./score-rank-trend";
+import { ScoreTrend } from "./score-trend";
 import { TargetForm } from "./target-form";
 
 export const metadata: Metadata = {
@@ -169,10 +169,7 @@ export default async function TytDashboard({ searchParams }: { searchParams: Pro
           ]}
         />
       </section>
-      <ScoreRankTrend
-        exams={exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, score: exam.score ?? null, estimates: exam.estimates ?? [], muted: exam.excluded, note: exam.note ?? null }))}
-        admin={current.role === "admin"}
-      />
+      <ScoreTrend exams={exams.map(exam => ({ id: exam.id, name: exam.name, date: exam.date, score: exam.score ?? null, muted: exam.excluded, note: exam.note ?? null }))} />
       <SubjectSnapshot latest={latest} />
       <LazyDetails label="Ayrıntılı analiz · Performans, doğruluk ve DPS">
         <AdvancedAnalytics exams={points} trendIncludesHidden={range !== "all" && exams.length < all.length} />

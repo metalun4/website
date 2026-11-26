@@ -53,13 +53,4 @@ export function validateExam(report: ParsedExam): void {
   }
   ensure(report.rankings.length === 4 && new Set(report.rankings.map(r => r.scope)).size === 4, "Dört farklı sıralama bulunmalı.");
   for (const r of report.rankings) ensure(["general", "institution", "branch", "class"].includes(r.scope) && Number.isInteger(r.rank) && Number.isInteger(r.participant_count) && r.rank > 0 && r.participant_count >= r.rank, "Sıralama ve katılımcı sayısı tutarsız.");
-  // Older reports constructed without estimates are valid: they simply have none.
-  const estimates = report.estimates ?? [];
-  ensure(Array.isArray(estimates), "ÖSYM tahmini sıralamaları geçersiz.");
-  const estimateYears = new Set<number>();
-  for (const e of estimates) {
-    ensure(Number.isInteger(e.year) && e.year >= 2000 && e.year <= 2100 && Number.isInteger(e.rank) && e.rank >= 1 && e.rank <= 2147483647, "ÖSYM tahmini sıralaması geçersiz.");
-    ensure(!estimateYears.has(e.year), "ÖSYM tahmini yılı tekrar ediyor.");
-    estimateYears.add(e.year);
-  }
 }

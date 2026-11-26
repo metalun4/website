@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { subjectParts, type Exam } from "../../app/yks27/tyt/data";
 import { isExamId, type DetailQuestion, type ExamDetail } from "../exam-detail";
-import type { RankEstimate, Ranking, SubjectResult } from "../exam-import/types";
+import type { Ranking, SubjectResult } from "../exam-import/types";
 import { readTransaction } from "./connection";
 
 export type StoredExam = Exam & { id: string };
@@ -18,7 +18,7 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
       LEFT JOIN exam_annotations a ON a.exam_id = e.id
       WHERE e.exam_type = 'TYT'
       ORDER BY e.exam_date, e.id
-    `).all() as (Omit<StoredExam, "subjects" | "parts" | "estimates" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null })[];
+    `).all() as (Omit<StoredExam, "subjects" | "parts" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null })[];
     const results = db.prepare(`
       SELECT r.exam_id, r.subject_id, r.correct_count AS correct, r.wrong_count AS incorrect, r.average_net AS average
       FROM exam_subject_results r JOIN exams e ON e.id = r.exam_id
@@ -34,22 +34,10 @@ export function listTytExams(db: DatabaseSync): StoredExam[] {
       WHERE e.exam_type = 'TYT' AND r.result_scope = 'direct' AND r.subject_id IN (${partIds.map(() => "?").join(", ")})
     `).all(...partIds) as ({ exam_id: string; subject_id: string } & StoredExam["subjects"][number])[];
     const byPart = new Map(parts.map(part => [`${part.exam_id}:${part.subject_id}`, part]));
-    const estimates = db.prepare(`
-      SELECT x.exam_id, x.year, x.estimated_rank AS rank
-      FROM exam_rank_estimates x JOIN exams e ON e.id = x.exam_id
-      WHERE e.exam_type = 'TYT' ORDER BY x.exam_id, x.year
-    `).all() as (RankEstimate & { exam_id: string })[];
-    const estimatesByExam = new Map<string, RankEstimate[]>();
-    for (const { exam_id, year, rank } of estimates) {
-      const list = estimatesByExam.get(exam_id) ?? [];
-      list.push({ year, rank });
-      estimatesByExam.set(exam_id, list);
-    }
     return exams.map(({ excluded_flag, ...exam }) => ({
       ...exam,
       note: exam.note ?? null,
       excluded: excluded_flag === 1,
-      estimates: estimatesByExam.get(exam.id) ?? [],
       subjects: sections.map(subjectId => {
         const result = bySubject.get(`${exam.id}:${subjectId}`);
         return { correct: result?.correct ?? null, incorrect: result?.incorrect ?? null, average: result?.average ?? null };
@@ -72,7 +60,7 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
              a.note, a.exclude_from_trend AS excluded_flag
       FROM exams e LEFT JOIN exam_annotations a ON a.exam_id = e.id
       WHERE e.id = ? AND e.exam_type = 'TYT'
-    `).get(id) as (Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_rank_estimates" | "exam_questions" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null }) | undefined;
+    `).get(id) as (Omit<ExamDetail, "exam_subject_results" | "exam_rankings" | "exam_questions" | "note" | "excluded"> & { note: string | null; excluded_flag: number | null }) | undefined;
     if (!row) return null;
     const { excluded_flag, ...exam } = row;
 
@@ -85,9 +73,6 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
     const rankings = db.prepare(`
       SELECT scope, rank, participant_count FROM exam_rankings WHERE exam_id = ? ORDER BY scope
     `).all(id) as Ranking[];
-    const estimates = db.prepare(`
-      SELECT year, estimated_rank AS rank FROM exam_rank_estimates WHERE exam_id = ? ORDER BY year
-    `).all(id) as RankEstimate[];
     const questions = db.prepare(`
       SELECT q.id, q.subject_id, q.question_number, q.correct_answer, q.selected_answer, q.solution_url,
              t.name AS topic_name, t.needs_review
@@ -103,7 +88,6 @@ export function readTytExamDetail(db: DatabaseSync, examId: string): ExamDetail 
         ...result, subject: { id: result.subject_id, name: subject_name, parent_id, display_order },
       })),
       exam_rankings: rankings.map(ranking => ({ ...ranking })),
-      exam_rank_estimates: estimates.map(estimate => ({ ...estimate })),
       exam_questions: questions.map(({ topic_name, needs_review, ...question }) => ({
         ...question, topic: { name: topic_name, needs_review: needs_review === 1 },
       })),

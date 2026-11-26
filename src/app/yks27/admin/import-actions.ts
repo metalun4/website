@@ -37,15 +37,8 @@ export async function importPdf(form: FormData): Promise<ImportState> {
       const result = persistImport(parsed, current.sessionId);
       if (result.status === "collision") return { error: "Bu rapor mevcut bir sınavla çakışıyor. Kayıtların tarihini ve sonuçlarını karşılaştırın; hiçbir kayıt değiştirilmedi." };
       for (const path of ["/yks27/admin", "/yks27/admin/topics", "/yks27/tyt", "/yks27/tyt/dashboard", "/yks27/tyt/topics"]) revalidatePath(path);
-      revalidatePath("/yks27/tyt/[examId]", "page");
       const unassigned = result.unassigned_topics?.length ? ` ${result.unassigned_topics.length} konu grubu bekliyor.` : "";
-      const estimates = parsed.estimates.length ? ` ${parsed.estimates.length} ÖSYM tahmini kaydedildi.` : "";
-      const message = result.status === "duplicate"
-        ? (result.estimates_updated
-          ? `Bu rapor zaten kayıtlı. ÖSYM tahmini sıralamaları güncellendi (${result.estimates_updated} yıl).`
-          : "Bu rapor zaten kayıtlı. İkinci bir kayıt oluşturulmadı. ÖSYM tahminleri zaten güncel.")
-        : `Deneme içe aktarıldı: 120 soru, 13 ders sonucu ve 4 sıralama kaydedildi.${unassigned}${estimates}`;
-      return { success: message, reviewTopics: result.review_topics, unassignedTopics: result.unassigned_topics ?? [] };
+      return { success: result.status === "duplicate" ? "Bu rapor zaten kayıtlı. İkinci bir kayıt oluşturulmadı." : `Deneme içe aktarıldı: 120 soru, 13 ders sonucu ve 4 sıralama kaydedildi.${unassigned}`, reviewTopics: result.review_topics, unassignedTopics: result.unassigned_topics ?? [] };
     }
     const existing = previewImport(parsed, current.sessionId);
     const describeLabel = (label: { subject_id: string; topic_label: string }) => {
@@ -54,7 +47,7 @@ export async function importPdf(form: FormData): Promise<ImportState> {
     };
     const reviewTopics = [...new Set(existing.review_labels.map(describeLabel))];
     const unassignedLabels = [...new Set(existing.unassigned_labels.map(describeLabel))];
-    return { preview: { exam: parsed.exam, subjects: parsed.subjects, rankings: parsed.rankings, estimates: parsed.estimates, warnings: parsed.warnings, questionCount: parsed.questions.length, linkCount: parsed.questions.filter(q => q.solution_url).length, reviewTopics, unassignedLabels, receipt: signReceipt(fileHash, reportHash, current.sessionId, secret), duplicate: existing.status === "duplicate", collision: existing.status === "collision" } };
+    return { preview: { exam: parsed.exam, subjects: parsed.subjects, rankings: parsed.rankings, warnings: parsed.warnings, questionCount: parsed.questions.length, linkCount: parsed.questions.filter(q => q.solution_url).length, reviewTopics, unassignedLabels, receipt: signReceipt(fileHash, reportHash, current.sessionId, secret), duplicate: existing.status === "duplicate", collision: existing.status === "collision" } };
   } catch (error) {
     if (error instanceof ImportError) return { error: error.message };
     if (error instanceof Error && error.message === "ADMIN_REQUIRED") {

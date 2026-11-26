@@ -1,4 +1,4 @@
-import type { Answer, ExamInfo, RankEstimate, Ranking, SubjectResult } from "./exam-import/types";
+import type { Answer, ExamInfo, Ranking, SubjectResult } from "./exam-import/types";
 
 export type DetailSubject = { id: string; name: string; parent_id: string | null; display_order: number };
 export type DetailResult = SubjectResult & { subject: DetailSubject };
@@ -8,7 +8,7 @@ export type DetailQuestion = {
   solution_url: string | null; topic: { name: string; needs_review: boolean };
 };
 export type ExamDetail = Pick<ExamInfo, "name" | "exam_date" | "institution_name" | "class_label" | "score" | "total_questions" | "total_correct" | "total_wrong" | "total_blank" | "total_net" | "average_net"> & {
-  id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_rank_estimates: RankEstimate[]; exam_questions: DetailQuestion[];
+  id: string; exam_subject_results: DetailResult[]; exam_rankings: Ranking[]; exam_questions: DetailQuestion[];
   /** Coach note, or null. Shown to the coach and the admin only. */
   note: string | null;
   /** True when the exam is left out of the trend averages and the sustained comparisons. */

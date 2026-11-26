@@ -179,13 +179,12 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
     const legacy = openDatabase(target);
     let original;
     try {
-      // The additive migrations own only the auth, estimate and coach context tables.
+      // The additive second and third migrations own only the auth and coach context tables.
       legacy.exec(`
         DROP TABLE auth_account;
         DROP TABLE auth_session;
         DROP TABLE auth_verification;
         DROP TABLE auth_user;
-        DROP TABLE exam_rank_estimates;
         DROP TABLE exam_annotations;
         DROP TABLE tyt_goals;
         PRAGMA application_id = 0;
@@ -213,8 +212,8 @@ test("SQLite upgrades a version-one database in place and preserves every app ta
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("SQLite upgrades a version-two database to the rank estimate table without changing any row", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "website-estimates-"));
+test("SQLite upgrades a version-two database to the coach context tables without changing any row", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "website-coach-"));
   try {
     const target = join(directory, "version-two.sqlite");
     const snapshot = createFixture(target);
@@ -222,50 +221,18 @@ test("SQLite upgrades a version-two database to the rank estimate table without 
     const current = openDatabase(target);
     let original;
     try {
-      // The third and fourth migrations own only the estimate and coach context tables, so removing them leaves a valid version-two file.
+      // The third migration owns only the annotation and target tables, so removing them leaves a valid version-two file.
       current.exec(`
-        DROP TABLE exam_rank_estimates;
         DROP TABLE exam_annotations;
         DROP TABLE tyt_goals;
         PRAGMA user_version = 2;
       `);
       original = appRows(current);
     } finally { current.close(); }
-    assert.equal(SCHEMA_VERSION, 4);
 
     const upgraded = openDatabase(target);
     try {
-      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 4);
-      assert.deepEqual(appRows(upgraded), original);
-      assert.equal(upgraded.prepare("SELECT count(*) AS total FROM exam_rank_estimates").get()?.total, 0);
-      const table = upgraded.prepare("SELECT strict FROM pragma_table_list WHERE name = 'exam_rank_estimates'").get();
-      assert.equal(table?.strict, 1);
-      assert.equal(upgraded.prepare("PRAGMA foreign_key_check").get(), undefined);
-    } finally { upgraded.close(); }
-  } finally { rmSync(directory, { recursive: true, force: true }); }
-});
-
-test("SQLite upgrades a version-three database to the coach context tables without changing any row", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "website-coach-"));
-  try {
-    const target = join(directory, "version-three.sqlite");
-    const snapshot = createFixture(target);
-    const appRows = (db: DatabaseSync) => Object.keys(snapshot.tables).map(name => db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
-    const current = openDatabase(target);
-    let original;
-    try {
-      // The fourth migration owns only the annotation and target tables, so removing them leaves a valid version-three file.
-      current.exec(`
-        DROP TABLE exam_annotations;
-        DROP TABLE tyt_goals;
-        PRAGMA user_version = 3;
-      `);
-      original = appRows(current);
-    } finally { current.close(); }
-
-    const upgraded = openDatabase(target);
-    try {
-      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 4);
+      assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 3);
       assert.deepEqual(appRows(upgraded), original);
       for (const table of ["exam_annotations", "tyt_goals"]) {
         const row = upgraded.prepare(`SELECT strict FROM pragma_table_list WHERE schema = 'main' AND name = '${table}'`).get();

@@ -32,8 +32,6 @@ export type Exam = {
   average_net: number | null;
   subjects: SubjectResult[];
   parts?: ExamPart[];
-  /** ÖSYM estimated rankings by year, ascending. Missing for exams imported before the estimates existed. */
-  estimates?: { year: number; rank: number }[];
   /** Coach note for the exam. Missing or null when the exam has none. */
   note?: string | null;
   /** True when the exam is left out of the trend averages. Missing or false otherwise. */

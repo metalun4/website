@@ -17,7 +17,6 @@ for (const golden of goldens) test(`actual PDF: ${golden.exam.exam_date}, every 
   assert.deepEqual(actual.subjects, golden.subjects);
   assert.deepEqual(actual.rankings, golden.rankings);
   assert.deepEqual(actual.questions, golden.questions);
-  assert.deepEqual(actual.estimates, golden.estimates);
   assert.deepEqual(actual.questions.filter(q => q.subject_id === "tyt_geometry").map(q => q.question_number), [31,32,33,34,35,36,37,38,39,40]);
   assert.equal(actual.subjects.length, 13);
   assert.equal(actual.questions.length, 120);
@@ -87,39 +86,6 @@ test("answer, subject, duplicate physical question, rank, and aggregate inconsis
     (r: typeof original) => { r.questions[0].topic_label = "Unreadable\u0000"; },
   ];
   for (const mutate of mutations) { const r = structuredClone(original); mutate(r); assert.throws(() => validateExam(r)); }
-});
-test("ÖSYM estimates are read per printed year in the newer 2024–2026 layout", async () => {
-  const complete = await fixtureReport("c70a143a700c7f89863b1aaece513dc8542ca807.pdf");
-  assert.deepEqual(complete.estimates, [{ year: 2024, rank: 364289 }, { year: 2025, rank: 349133 }, { year: 2026, rank: 366127 }]);
-  const cancelled = await fixtureReport("5ade3e51cd986a20854fff3770ec091034061db5.pdf");
-  assert.deepEqual(cancelled.estimates, [{ year: 2024, rank: 298767 }, { year: 2025, rank: 280437 }, { year: 2026, rank: 301299 }]);
-  assert.equal(cancelled.warnings.filter(w => w.includes("ÖSYM")).length, 0);
-});
-test("an unreadable ÖSYM estimate is skipped with one warning and leaves every other value unchanged", async () => {
-  const layout = await extractPdf(await fixtureBytes(goldens[0].file));
-  const before = parsePdf(layout);
-  const garbled = layout.pages[0].text.find(b => b.text === "689.326");
-  assert.ok(garbled);
-  garbled.text = "689,3x";
-  const after = parsePdf(layout);
-  assert.deepEqual(after.estimates, [{ year: 2023, rank: 709281 }, { year: 2025, rank: 670010 }]);
-  assert.deepEqual(after.warnings.filter(w => w.includes("ÖSYM")), ["ÖSYM 2024 tahmini sıralaması okunamadı; diğer sonuçlar içe aktarıldı."]);
-  assert.deepEqual(after.exam, before.exam);
-  assert.deepEqual(after.subjects, before.subjects);
-  assert.deepEqual(after.rankings, before.rankings);
-  assert.deepEqual(after.questions, before.questions);
-});
-test("validation rejects malformed ÖSYM estimates and accepts reports that have none", async () => {
-  const report = structuredClone(await fixtureReport(goldens[0].file));
-  const legacy: Partial<typeof report> = { ...report };
-  delete legacy.estimates;
-  assert.doesNotThrow(() => validateExam(legacy as typeof report));
-  assert.throws(() => validateExam({ ...report, estimates: [{ year: 2024, rank: 1 }, { year: 2024, rank: 2 }] }), /tekrar/);
-  assert.throws(() => validateExam({ ...report, estimates: [{ year: 2024, rank: 1.5 }] }), /geçersiz/);
-  assert.throws(() => validateExam({ ...report, estimates: [{ year: 1999, rank: 1 }] }), /geçersiz/);
-  assert.throws(() => validateExam({ ...report, estimates: [{ year: 2024, rank: 0 }] }), /geçersiz/);
-  assert.throws(() => validateExam({ ...report, estimates: [{ year: 2024, rank: 2147483648 }] }), /geçersiz/);
-  assert.doesNotThrow(() => validateExam({ ...report, estimates: [{ year: 2024, rank: 1 }, { year: 2025, rank: 2147483647 }] }));
 });
 test("truncated topics stay provisional even if one canonical prefix match exists", () => {
   const existing = [{ id:"test",subject_id:"tyt_turkish",name:"Paragrafta Yardımcı Düşünceler",normalized_name:normalizeTopic("Paragrafta Yardımcı Düşünceler"),needs_review:false }];
