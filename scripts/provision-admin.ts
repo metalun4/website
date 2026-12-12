@@ -12,7 +12,14 @@ async function main() {
   const path = process.env.SQLITE_DB_PATH;
   if (!id || !path) throw new Error("Set ADMIN_USER_ID to a UUID and set SQLITE_DB_PATH before provisioning.");
   if (process.stdin.isTTY) throw new Error("Pipe the password from a private source to stdin.");
-  const password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(0));
+  } catch {
+    throw new Error("Password on stdin must be valid UTF-8.");
+  }
+  if (decoded.startsWith("\uFEFF")) throw new Error("Password on stdin must not include a UTF-8 BOM.");
+  const password = decoded.replace(/\r?\n$/, "");
   if (password.length < 8 || password.length > 1024 || /[\r\n\0]/.test(password)) {
     throw new Error("Provide one 8–1024 character password on stdin.");
   }

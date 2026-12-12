@@ -13,13 +13,16 @@ export function AnnotationForm({ examId, note, excluded, ayt = false }: { examId
   const id = useId();
   const [draft, setDraft] = useState(note ?? "");
   const [exclude, setExclude] = useState(excluded);
+  const serverAction = ayt ? saveAytExamNote : saveExamNote;
+  // Native pre-hydration/no-JS submissions POST directly to the Server Action instead of leaking notes in a GET query string.
+  const nativeAction: (data: FormData) => void = serverAction.bind(null, {});
   const [state, action, pending] = useActionState(async (previous: CoachActionState, form: FormData) => {
     try {
-      return await (ayt ? saveAytExamNote : saveExamNote)(previous, form);
+      return await serverAction(previous, form);
     } catch { return connectionError; }
   }, {});
   const remaining = maxLength - Array.from(draft).length;
-  return <form className="mt-3 grid min-w-0 gap-4" onSubmit={event => {
+  return <form action={nativeAction} className="mt-3 grid min-w-0 gap-4" onSubmit={event => {
     event.preventDefault();
     const data = new FormData();
     data.set("examId", examId);
@@ -27,6 +30,8 @@ export function AnnotationForm({ examId, note, excluded, ayt = false }: { examId
     if (exclude) data.set("exclude", "on");
     startTransition(() => action(data));
   }}>
+    <input type="hidden" name="examId" value={examId} />
+    {exclude ? <input type="hidden" name="exclude" value="on" /> : null}
     <fieldset disabled={pending} className="grid min-w-0 gap-4">
       <legend className="sr-only">Koç notu ve trend ayarı</legend>
       <div className="grid min-w-0 gap-2">

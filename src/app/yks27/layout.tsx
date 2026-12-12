@@ -8,7 +8,13 @@ export const metadata: Metadata = {
 };
 
 export default async function YksLayout({ children }: { children: React.ReactNode }) {
-  const current = await session();
+  let current: Awaited<ReturnType<typeof session>> = null;
+  try {
+    current = await session();
+  } catch {
+    // Allow segment pages and src/app/yks27/error.tsx to surface recovery UI if SQLite is temporarily unavailable.
+    current = null;
+  }
   return <div className="yks" lang="tr">
     <a href="#yks-content" className="skip-link">İçeriğe geç</a>
     <TooltipProvider>

@@ -25,5 +25,5 @@ export function DetailsSwitch({ checked }: { checked: boolean }) {
     const params = new URLSearchParams(search.toString());
     if (next) params.set("view", "detail"); else params.delete("view");
     router.push(`${pathname}${params.size ? `?${params}` : ""}`, { scroll: false });
-  }} /></span></TooltipTrigger><TooltipContent>Ek ölçümleri, performans yorumlarını ve konu listelerini göster.</TooltipContent></Tooltip><label htmlFor="topic-details">Ayrıntılar</label></div>;
+  }} /></span></TooltipTrigger><TooltipContent lang="tr" className="yks">Ek ölçümleri, performans yorumlarını ve konu listelerini göster.</TooltipContent></Tooltip><label htmlFor="topic-details">Ayrıntılar</label></div>;
 }

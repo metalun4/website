@@ -1,4 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
+
+// Only opt in on routes that can stream. On dashboards and reports the native
+// forms must be visible even when the browser cannot run React's reveal script.
 export default function Loading() {
   return <main className="yks-page" aria-busy="true"><div>
     <h1 id="yks-content" tabIndex={-1} className="sr-only">Sonuçlar yükleniyor</h1>

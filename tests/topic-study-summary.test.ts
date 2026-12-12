@@ -21,6 +21,8 @@ test("summary-only payload uses the selected exam, eligible denominator and wron
   assert.equal(wrongExam.summary.state, "unavailable");
   assert.equal(wrongExam.message, null);
   assert.equal(wrongExam.href, `/yks27/tyt/22222222-2222-2222-2222-222222222222#${studySectionId}`);
+  assert.equal(buildStudyDashboardSummary(analysis, exam.id, "say").href, `/yks27/ayt/${exam.id}?track=say#${studySectionId}`);
+  assert.equal(buildStudyDashboardSummary(analysis, exam.id, "ea").href, `/yks27/ayt/${exam.id}?track=ea#${studySectionId}`);
 });
 
 test("counts use tr-TR formatting and suffix-free Turkish for every numeric ending", () => {

@@ -84,7 +84,7 @@ export function useTopicNavigation(search: ReadonlyURLSearchParams, renderedTopi
       writeHistory(entry);
     }
     const documentNavigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    const initialUrl = documentNavigation ? new URL(documentNavigation.name) : null;
+    const initialUrl = documentNavigation ? URL.parse(documentNavigation.name) : null;
     const initial = !isTraversal && (from?.initial && from.url.href === url.href
       || !renderedTopicReport && initialUrl?.pathname === url.pathname && initialUrl.search === url.search);
     renderedTopicReport = true;

@@ -38,7 +38,7 @@ export function MobileNav({ admin }: { admin: boolean }) {
   const [open, setOpen] = useState(false);
   return <div className="yks-mobile-menu"><Sheet open={open} onOpenChange={setOpen}>
     <SheetTrigger asChild><Button variant="ghost" size="icon" aria-label="Gezinme menüsünü aç"><Menu aria-hidden="true" /></Button></SheetTrigger>
-    <SheetContent side="left" className="yks yks-sheet">
+    <SheetContent side="left" lang="tr" className="yks yks-sheet">
       <SheetHeader><SheetTitle>YKS 2027</SheetTitle><SheetDescription>Çalışma alanın</SheetDescription></SheetHeader>
       <SectionNav admin={admin} onNavigate={() => setOpen(false)} />
     </SheetContent>

@@ -4,6 +4,34 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
+async function testNativeCoachForms(browser, origin, storageState, examId) {
+  const context = await browser.newContext({ baseURL: origin, storageState, javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    async function save(path, field, value) {
+      await page.goto(path);
+      const input = page.locator(`[name="${field}"]`);
+      const form = page.locator("form").filter({ has: input });
+      assert.match(await form.getAttribute("method"), /^post$/i);
+      await input.fill(value);
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().isNavigationRequest() && r.request().method() === "POST"),
+        form.locator('button[type="submit"]').click(),
+      ]);
+      assert.equal(response.status(), 200);
+      assert.ok(!new URL(response.url()).searchParams.has(field));
+      await page.goto(path);
+      assert.equal(await input.inputValue(), value);
+    }
+    await save("/yks27/tyt/dashboard", "targetNet", "80");
+    await save("/yks27/tyt/dashboard", "targetNet", "");
+    await save(`/yks27/tyt/${examId}`, "note", "Deneme notu");
+    await save(`/yks27/tyt/${examId}`, "note", "");
+  } finally {
+    await context.close();
+  }
+}
+
 export async function testAdminBrowser({ origin, cookie, examId, examName }) {
   const { chromium } = require(process.env.YKS_PLAYWRIGHT_MODULE || "@playwright/test");
   const channel = process.env.YKS_BROWSER_CHANNEL || undefined;
@@ -19,6 +47,7 @@ export async function testAdminBrowser({ origin, cookie, examId, examName }) {
     const separator = cookie.indexOf("=");
     const name = cookie.slice(0, separator), value = cookie.slice(separator + 1);
     await context.addCookies([{ name, value, domain: new URL(origin).hostname, path: "/", httpOnly: true, secure: true }]);
+    await testNativeCoachForms(browser, origin, await context.storageState(), examId);
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));

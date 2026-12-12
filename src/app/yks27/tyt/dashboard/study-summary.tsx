@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { buildStudyDashboardSummary } from "@/lib/topic-study-summary";
-import { studySectionId } from "@/lib/topic-study-report";
-import { scopeHref, type YksScope } from "@/lib/yks-scope";
+import type { YksScope } from "@/lib/yks-scope";
 import type { StudyAnalysis } from "@/lib/topic-study-view";
 import { StudyFirstUsePrompt, StudyUnavailable } from "../study-analysis-ui";
 
 export function StudyDashboardSummary({ analysis, examId, scope = "tyt", readOnly = false }: {
   analysis: StudyAnalysis | null; examId: string; scope?: YksScope; readOnly?: boolean;
 }) {
-  const { summary, message, notes } = buildStudyDashboardSummary(analysis, examId);
-  const href = `${scopeHref(scope, examId)}#${studySectionId}`;
+  const { summary, href, message, notes } = buildStudyDashboardSummary(analysis, examId, scope);
   if (readOnly && summary.state === "first_use") {
     return <p className="mt-3 text-sm leading-6 text-muted">Konu bitiş tarihleri eklendiğinde, bu denemeden önce işlediğin konuların sonuçlarını görebilirsin.</p>;
   }

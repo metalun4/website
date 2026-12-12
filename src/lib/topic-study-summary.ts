@@ -1,10 +1,11 @@
 import { selectStudySummary, studyBucketLabels, studySectionId, type StudySummary } from "./topic-study-report";
 import type { StudyAnalysis } from "./topic-study-view";
+import { scopeHref, type YksScope } from "./yks-scope";
 
-export function buildStudyDashboardSummary(analysis: StudyAnalysis | null, examId: string) {
+export function buildStudyDashboardSummary(analysis: StudyAnalysis | null, examId: string, scope: YksScope = "tyt") {
   const summary: StudySummary = analysis && analysis.examId.toLowerCase() !== examId.toLowerCase()
     ? { state: "unavailable" } : selectStudySummary(analysis);
-  const href = `/yks27/tyt/${examId}#${studySectionId}`;
+  const href = `${scopeHref(scope, examId)}#${studySectionId}`;
   if (!("analysis" in summary)) return { summary, href, message: null, notes: [] as string[] };
   const message = summary.state === "no_eligible"
     ? "Bu denemede işlendikten sonra sorulduğu belirlenebilen soru yok; sonuç değerlendirilemiyor."

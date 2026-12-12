@@ -1,7 +1,5 @@
 import { requireSession } from "@/lib/session";
 import { getAytExams, getExams, getTargetNet } from "@/lib/exams";
-import { getDatabase } from "@/lib/db/connection";
-import { readTargetNet } from "@/lib/db/coach";
 import { commonHref, scopeHref, trackKey, type AytScope, type YksScope } from "@/lib/yks-scope";
 import { DashboardHeader, netChange, SubjectSnapshot } from "../../dashboard-ui";
 import { aytBreakdowns, aytTrackLabels, aytTracks } from "../../ayt/data";
@@ -132,7 +130,7 @@ export async function ExamDashboard({ query, scope }: { query: Query; scope: Yks
   const otherTrack = scope === "say" ? "ea" : "say";
   const [examRows, target, otherTrackExams] = await Promise.all([
     ayt ? getAytExams(scope) : getExams(),
-    ayt ? readTargetNet(getDatabase(), trackKey(scope)) : getTargetNet(),
+    getTargetNet(ayt ? trackKey(scope) : undefined),
     ayt ? getAytExams(otherTrack) : undefined,
   ]);
   const all = examRows.map(exam => ({ ...calculateExam(exam, breakdown), id: exam.id }));

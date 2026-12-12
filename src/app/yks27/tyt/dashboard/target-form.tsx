@@ -11,9 +11,12 @@ const connectionError: CoachActionState = { error: "Sunucuya ulaşılamadı. Ba�
 export function TargetForm({ target, track }: { target: number | null; track?: "say" | "ea" }) {
   const id = useId();
   const [draft, setDraft] = useState(target === null ? "" : String(target));
+  const serverAction = track ? saveAytTarget : saveTarget;
+  // Native pre-hydration/no-JS submissions POST directly to the Server Action.
+  const nativeAction: (data: FormData) => void = serverAction.bind(null, {});
   const [state, action, pending] = useActionState(async (previous: CoachActionState, form: FormData) => {
     try {
-      const result = await (track ? saveAytTarget : saveTarget)(previous, form);
+      const result = await serverAction(previous, form);
       if (result.success) setDraft(String(form.get("targetNet") ?? ""));
       return result;
     } catch { return connectionError; }
@@ -24,10 +27,11 @@ export function TargetForm({ target, track }: { target: number | null; track?: "
     if (track) data.set("track", track);
     startTransition(() => action(data));
   };
-  return <form className="mb-3 grid min-w-0 gap-2" onSubmit={event => {
+  return <form action={nativeAction} className="mb-3 grid min-w-0 gap-2" onSubmit={event => {
     event.preventDefault();
     submit(draft);
   }}>
+    {track ? <input type="hidden" name="track" value={track} /> : null}
     <fieldset disabled={pending} className="flex flex-wrap items-end gap-2">
       <legend className="sr-only">Hedef toplam net</legend>
       <div className="grid gap-1">
