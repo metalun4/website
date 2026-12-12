@@ -17,7 +17,7 @@ export function SectionNav({ admin, onNavigate }: { admin: boolean; onNavigate?:
   const links = [
     { href: commonHref(scope, "/yks27"), label: "Genel bakış" },
     { href: "/yks27/tyt", label: "TYT denemeleri" },
-    { href: scopeHref(track, ""), label: "AYT Denemeleri" },
+    { href: scopeHref(track, ""), label: "AYT denemeleri" },
     { href: scopeHref(scope, "dashboard"), label: "Gelişim paneli" },
     { href: scopeHref(scope, "topics"), label: "Konu başarısı" },
     { href: scopeHref(scope, "study"), label: "İşlenen konular" },

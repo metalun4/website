@@ -72,6 +72,13 @@ test("dashboard rendering links to this exam section and reuses the exact first-
   const firstHtml = render({ ...analysis, hasStudyRecords: false });
   assert.ok(firstHtml.includes(renderToStaticMarkup(createElement(StudyFirstUsePrompt))));
   assert.doesNotMatch(firstHtml, /İşlenme bilgisi eksik|soruda/);
+  const viewerHtml = renderToStaticMarkup(createElement(StudyDashboardSummary, {
+    analysis: { ...analysis, hasStudyRecords: false },
+    examId: exam.id,
+    readOnly: true,
+  }));
+  assert.match(viewerHtml, /Konu bitiş tarihleri eklendiğinde/);
+  assert.doesNotMatch(viewerHtml, /bitirdiğin tarihleri ekle/);
   const zeroHtml = render(withoutEligible(analysis));
   assert.match(zeroHtml, /sonuç değerlendirilemiyor/);
   assert.ok(zeroHtml.includes(`href="/yks27/tyt/${exam.id}#${studySectionId}"`));

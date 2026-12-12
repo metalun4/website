@@ -100,6 +100,39 @@ test.describe("server-rendered discovery pages", () => {
   });
 });
 
+test("opens the map from Tools, loads its tiles and selects a city without requesting GPS", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const requests = await mockFeeds(page, { istanbul: fixture("istanbul", [{ name: "Örnek Eczanesi" }]) });
+  await mockBasemap(page);
+  // Unlike a background-only style, this source exercises the map worker's own tile requests.
+  const tileUrl = "https://tiles.openfreemap.org/test/{z}/{x}/{y}.pbf";
+  await page.route("https://tiles.openfreemap.org/styles/*", route => route.fulfill({
+    json: {
+      version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      sources: { base: { type: "vector", tiles: [tileUrl] } },
+      layers: [{ id: "road", type: "line", source: "base", "source-layer": "transportation" }],
+    },
+  }));
+  const tile = page.waitForResponse(response => response.url().startsWith("https://tiles.openfreemap.org/test/"));
+  await page.route("https://tiles.openfreemap.org/test/**", route => route.fulfill({ status: 204 }));
+  await page.goto("/");
+  await page.locator("summary").filter({ hasText: "Tools" }).click();
+  await page.getByRole("link", { name: "Nöbetçi Eczane Bul" }).click();
+  await tile;
+  const city = page.getByRole("button", { name: "İstanbul nöbetçi eczanelerini göster" });
+  await expect(city).toBeVisible();
+  expect(requests).toEqual([]);
+  await city.click();
+  await expect(page).toHaveURL(path + "/istanbul");
+  await expect(page.getByRole("button", { name: /Örnek Eczanesi/ })).toBeVisible();
+  await expect(city).toHaveCount(0);
+  await page.getByRole("searchbox").fill("eşleşme yok");
+  await page.getByRole("button", { name: "Tüm eczaneleri göster" }).click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  expect(requests).toEqual(["istanbul"]);
+});
+
 test("starts without requesting location or a feed, then ranks nearby results and opens destination-only actions", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ longitude: izmir[0], latitude: izmir[1], accuracy: 45 });

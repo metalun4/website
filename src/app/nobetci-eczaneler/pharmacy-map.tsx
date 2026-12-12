@@ -4,7 +4,7 @@ import { Crosshair, Minus, Plus, Scan, X } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { FeatureCollection, Point, Polygon } from "geojson";
 import type { GeoJSONSource, Map as LibreMap, MapMouseEvent, Subscription } from "maplibre-gl";
-import { pharmacyCities, type PharmacyCity } from "@/lib/pharmacy-cities";
+import { pharmacyCities, pharmacyCitySlugs, type PharmacyCity } from "@/lib/pharmacy-cities";
 import type { SearchLocation } from "@/lib/pharmacy-geography";
 import type { Coordinates, Pharmacy } from "@/lib/pharmacies";
 import { pharmacyIcon } from "@/lib/pharmacy-icon";
@@ -155,13 +155,14 @@ type Props = {
   target: MapTarget | null;
   nearby: Coordinates[];
   picking: boolean;
+  onSelectCity: (city: PharmacyCity) => void;
   onSelect: (id: string, origin: HTMLElement) => void;
   onPickLocation: (coordinates: Coordinates) => void;
   onPickingChange: (enabled: boolean) => void;
 };
 
 export const PharmacyMap = memo(function PharmacyMap({
-  city, pharmacies, selectedId, position, target, nearby, picking, onSelect, onPickLocation, onPickingChange,
+  city, pharmacies, selectedId, position, target, nearby, picking, onSelect, onSelectCity, onPickLocation, onPickingChange,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LibreMap | null>(null);
@@ -181,9 +182,15 @@ export const PharmacyMap = memo(function PharmacyMap({
   const visitor = useMemo(() => visitorFeatures(position), [position]);
 
   const overview = useEffectEvent((map: LibreMap) => {
-    const settings = city ? pharmacyCities[city] : null;
+    if (!city) {
+      map.fitBounds([pharmacyCities.izmir.center, pharmacyCities.istanbul.center], {
+        padding: { top: 60, right: 122, bottom: 94, left: 54 }, maxZoom: 7, duration: 0,
+      });
+      return;
+    }
+    const settings = pharmacyCities[city];
     const compact = map.getContainer().clientWidth < 550;
-    map.jumpTo({ center: settings?.center ?? overviewCenter, zoom: (settings?.zoom ?? 6.65) - (compact ? 0.65 : 0) });
+    map.jumpTo({ center: settings.center, zoom: settings.zoom - (compact ? 0.65 : 0) });
   });
 
   const updateCamera = useEffectEvent((map: LibreMap) => {
@@ -222,6 +229,7 @@ export const PharmacyMap = memo(function PharmacyMap({
     onPickLocation(coordinates);
   }
   const selectOnMap = useEffectEvent((id: string, origin: HTMLElement) => onSelect(id, origin));
+  const selectCity = useEffectEvent((slug: PharmacyCity) => onSelectCity(slug));
   const handleMapPick = useEffectEvent((event: MapMouseEvent) => {
     if (!picking) return false;
     pickLocation([event.lngLat.lng, event.lngLat.lat]);
@@ -321,6 +329,27 @@ export const PharmacyMap = memo(function PharmacyMap({
   }, [points]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (city || picking || status !== "ready" || !map) return;
+    const controller = new AbortController();
+    void import("maplibre-gl").then(({ Marker }) => {
+      if (controller.signal.aborted) return;
+      const markers = pharmacyCitySlugs.map(slug => {
+        const { name, center } = pharmacyCities[slug];
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pharmacy-city-marker";
+        button.textContent = name;
+        button.setAttribute("aria-label", name + " nöbetçi eczanelerini göster");
+        button.addEventListener("click", () => selectCity(slug));
+        return new Marker({ element: button }).setLngLat(center).addTo(map);
+      });
+      controller.signal.addEventListener("abort", () => markers.forEach(marker => marker.remove()));
+    });
+    return () => controller.abort();
+  }, [city, picking, status]);
+
+  useEffect(() => {
     if (mapRef.current) updateCamera(mapRef.current);
   }, [city, target, nearby, picking]);
 
@@ -351,13 +380,15 @@ export const PharmacyMap = memo(function PharmacyMap({
         Ok tuşlarıyla haritayı kaydırın. Eczane seçmek için listeyi kullanabilirsiniz. Konum seçmek için harita merkezini kullanın.
       </p>
       {status === "loading" ? <p className="pharmacy-map-message" role="status">Harita yükleniyor…</p> : null}
-      {status === "error" ? <p className="pharmacy-map-message" role="status">Harita açılamadı. Eczaneleri listeden inceleyebilirsiniz.</p> : null}
+      {status === "error" ? <p className="pharmacy-map-message" role="status">
+        {city ? "Harita açılamadı. Eczaneleri listeden inceleyebilirsiniz." : "Harita açılamadı. Nöbet listesini görmek için İzmir veya İstanbul’u seçin."}
+      </p> : null}
       <div className="pharmacy-zoom" aria-label="Harita denetimleri" role="group">
-        <button type="button" aria-label="Eczaneleri haritaya sığdır" title="Eczaneleri haritaya sığdır"
+        {city && <button type="button" aria-label="Eczaneleri haritaya sığdır" title="Eczaneleri haritaya sığdır"
           disabled={status !== "ready" || !points.features.length}
           onClick={() => moveMap(map => fitPoints(map, points.features.map(feature => feature.geometry.coordinates as Coordinates), 14))}>
           <Scan size={18} aria-hidden="true" />
-        </button>
+        </button>}
         <button type="button" aria-label="Yakınlaştır" title="Yakınlaştır" disabled={status !== "ready"}
           onClick={() => moveMap(map => map.zoomIn({ duration: duration(180) }))}><Plus size={18} aria-hidden="true" /></button>
         <button type="button" aria-label="Uzaklaştır" title="Uzaklaştır" disabled={status !== "ready"}

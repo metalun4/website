@@ -41,7 +41,7 @@ export function PharmacyHeading({ city }: { city?: PharmacyCity }) {
   return (
     <header className="pharmacy-heading">
       <h1>{title}</h1>
-      <p>{description}</p>
+      {!city && <p>Konumunuzu kullanın veya bir şehir seçin. Nöbetçi eczanelerin adreslerine, telefonlarına ve yol tariflerine ulaşın.</p>}
       <noscript>
         <p>Harita ve eczane listesini kullanmak için JavaScript’i etkinleştirin.</p>
         {city === "istanbul" ? (

@@ -256,7 +256,10 @@ try{
   const goldens=JSON.parse(await readFile("tests/fixtures/tyt/goldens.json","utf8"));
   const expected=goldens.find(g=>g.file==="qksssu3nm_.pdf");assert.ok(expected);
   const dashboard=await(await get("/yks27/tyt/dashboard",viewer)).text();
-  assert.match(dashboard,/YKS26 TYT/);assert.match(dashboard,/Puan farkı/);
+  assert.match(dashboard,/YKS26 TYT ile net farkı/);
+  assert.match(dashboard,/YKS 2026: 56,25 net/);
+  assert.match(dashboard,/Puan gelişimi/);
+  assert.doesNotMatch(dashboard,/Puan farkı/);
   // Coach context: exam notes, trend exclusion and the target are written only by admin Server Actions.
   const coachAction=async(name,path,data,cookie="")=>{
     const id=Object.entries(manifest.node).find(([,v])=>v.exportedName===name)?.[0];assert.ok(id,`Built action ${name}`);
@@ -301,7 +304,7 @@ try{
   assert.deepEqual(annotationRows(),[]);
   assert.ok(actionResult(await(await coachAction("saveTarget",dashboardPath,targetData(""),admin)).text()).success);
   assert.deepEqual(targetRows(),[]);
-  assert.ok(dashboard.includes(new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:"exceptZero"}).format(expected.exam.score-310.78679)),"Dashboard compares the stored exam score with TYT, excluding placement points");
+  assert.ok(dashboard.includes(new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:"exceptZero"}).format(expected.exam.total_net-56.25)),"The YKS TYT comparison keeps the net difference");
   const writesBefore=db.prepare("PRAGMA data_version").get().data_version;
   for(const cookie of [admin,viewer]) {
     const response=await get(detailPath,cookie);assert.equal(response.status,200);
@@ -415,6 +418,9 @@ try{
       const aytPath=`/yks27/ayt/${ayt.id}?track=${track}`;
       const listing=await(await get(listingPath,viewer)).text();
       assert.ok(listing.includes(net) && listing.includes(aytPath));
+      const aytDashboard=await(await get(`/yks27/ayt/dashboard?track=${track}`,viewer)).text();
+      assert.match(aytDashboard,/Puan gelişimi/);
+      assert.doesNotMatch(aytDashboard,/Puan farkı/);
       const report=settleStreaming(await(await get(aytPath,viewer)).text());
       assert.ok(report.includes(net) && report.includes(score) && report.includes(rank));
       assert.equal([...report.matchAll(/data-question="/g)].length,80);
@@ -431,6 +437,58 @@ try{
     assert.equal(db.prepare("SELECT count(*) AS n FROM ayt_exam_rankings").get().n,0);
     console.log("PASS: original AYT upload, single-record replay, track-specific scores, question views, and access.");
   }
+
+  // Use independent dates for the two tracks, including a selected track without any practice exam.
+  const comparisonIds=[];
+  const addComparisonExam=(track,date,math,other)=>{
+    const id=randomUUID();
+    comparisonIds.push(id);
+    const correct=math+other;
+    db.prepare(`INSERT INTO exams (id,exam_type,name,exam_date,total_questions,total_correct,total_wrong,total_blank,total_net)
+      VALUES (?,'AYT','Karşılaştırma denemesi',?,80,?,0,?,?)`).run(id,date,correct,80-correct,correct);
+    db.prepare("INSERT INTO ayt_exam_tracks (exam_id,track) VALUES (?,?)").run(id,track);
+    const insertSection=db.prepare(`INSERT INTO exam_subject_results (exam_id,subject_id,result_scope,question_count,correct_count,wrong_count,blank_count,net)
+      VALUES (?,?,'aggregate',40,?,0,?,?)`);
+    for(const [subject,count] of [["ayt_math",math],[track==="SAY"?"ayt_science":"ayt_literature_social",other]]) {
+      insertSection.run(id,subject,count,40-count,count);
+    }
+  };
+  const sayLabel="YKS 2026 AYT · Sayısal net farkı";
+  const eaLabel="YKS 2026 AYT · Eşit Ağırlık net farkı";
+  const firstLabel="İlk denemeyle net farkı";
+  const readComparisons=async track=>{
+    const response=await get(`/yks27/ayt/dashboard?track=${track}&range=5`,viewer);
+    assert.equal(response.status,200);
+    const html=settleStreaming(await response.text());
+    const summary=html.match(/<dl[^>]*aria-label="Sınav karşılaştırmaları"[^>]*>([\s\S]*?)<\/dl>/)?.[1];
+    assert.ok(summary);
+    assert.doesNotMatch(summary,/Puan farkı/);
+    return new Map([...summary.replaceAll("<!-- -->","").matchAll(/<dt>([^<]+)<\/dt><dd[^>]*>([^<]+)<\/dd><p>([\s\S]*?)<\/p>/g)]
+      .map(([,label,difference,detail])=>[label,{difference,detail}]));
+  };
+  try {
+    const empty=await readComparisons("ea");
+    assert.deepEqual(empty.get(sayLabel),{difference:"—",detail:"YKS 2026: 13,50 net<br/>Son deneme yok"});
+    assert.deepEqual(empty.get(eaLabel),{difference:"—",detail:"YKS 2026: 21,25 net<br/>Son deneme yok"});
+    addComparisonExam("SAY","2026-09-01",12,8);
+    addComparisonExam("SAY","2026-11-25",15,10);
+    const emptyTrack=await readComparisons("ea");
+    assert.equal(emptyTrack.has(firstLabel),false);
+    assert.equal(emptyTrack.get(sayLabel)?.difference,"+11,50");
+    assert.deepEqual(emptyTrack.get(eaLabel),empty.get(eaLabel));
+    addComparisonExam("EA","2026-12-05",9,9);
+    for(const [track,initialDifference] of [["say","+5,00"],["ea","0,00"]]) {
+      const comparisons=await readComparisons(track);
+      assert.equal(comparisons.get(firstLabel)?.difference,initialDifference);
+      assert.equal(comparisons.get(sayLabel)?.difference,"+11,50");
+      assert.match(comparisons.get(sayLabel)?.detail,/YKS 2026: 13,50 net<br\/>Son deneme: 25,00 net<br\/><time dateTime="2026-11-25"/i);
+      assert.equal(comparisons.get(eaLabel)?.difference,"-3,25");
+      assert.match(comparisons.get(eaLabel)?.detail,/YKS 2026: 21,25 net<br\/>Son deneme: 18,00 net<br\/><time dateTime="2026-12-05"/i);
+    }
+  } finally {
+    for(const id of comparisonIds) db.prepare("DELETE FROM exams WHERE id = ?").run(id);
+  }
+
   const expiredAt=new Date(Date.now()-3_600_000).toISOString();
   const futureExpiry=new Date(Date.now()+3_600_000).toISOString();
   db.prepare("UPDATE viewer_sessions SET expires_at = ?").run(expiredAt);

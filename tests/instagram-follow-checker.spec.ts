@@ -210,6 +210,27 @@ test("explains invalid files, recovers on replacement, and handles empty and mut
   await expect(page.getByText("Everyone you follow also follows you back in this export.")).toBeVisible();
 });
 
+test("accepts dropped follower parts, rejects multiple following files and supports replacing a list", async ({ page }) => {
+  await page.goto(path, { waitUntil: "networkidle" });
+  const followers = page.getByRole("group", { name: "Followers", exact: true });
+  const following = page.getByRole("group", { name: "Following", exact: true });
+  const compare = page.getByRole("button", { name: "Compare", exact: true });
+  await followers.drop({ files: [followersFile("followers_1.json", "ada"), followersFile("followers_2.json", "deniz")] });
+  await expect(followers.getByRole("status")).toHaveText("2 unique accounts");
+  await following.drop({ files: [followingFile("ada"), followingFile("elif")] });
+  await expect(following.getByRole("alert")).toContainText("Choose only following.json");
+  await expect(compare).toBeDisabled();
+  await following.drop({ files: followingFile("ada", "deniz", "elif") });
+  await expect(following.getByRole("alert")).toHaveCount(0);
+  await compare.click();
+  const results = page.getByRole("region", { name: "Comparison results" });
+  await expect(results.locator("dd")).toHaveText(["2", "3", "2", "1"]);
+  await followers.drop({ files: followersFile("followers_1.json", "elif") });
+  await expect(results).toBeHidden();
+  await compare.click();
+  await expect(results.locator("dd")).toHaveText(["1", "3", "1", "2"]);
+});
+
 test("keeps long names and paged results usable on a narrow dark-mode viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });

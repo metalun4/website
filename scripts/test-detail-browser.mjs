@@ -26,11 +26,71 @@ export async function testAytBrowser({ origin, cookie, examId }) {
     assert.equal(await page.locator('[data-question^="ayt_physics-"]').count(), 0);
     assert.match(await page.locator("main").innerText(), /174,29/);
     assert.equal(await page.locator('form [name="note"]').count(), 0);
+
+    await page.goto(`${origin}/yks27/ayt/dashboard?track=say&range=5`);
+    const lostNet = page.getByRole("region", { name: "Kaybedilen net" });
+    const priority = page.getByRole("region", { name: "Çalışma önceliği" });
+    for (const [track, label, subject] of [["say", "Fizik", "ayt_physics"], ["ea", "Türk Dili ve Edebiyatı", "ayt_literature"]]) {
+      const row = lostNet.getByRole("button", { name: label, exact: true });
+      await row.waitFor();
+      assert.equal(await row.getAttribute("aria-pressed"), "false");
+      await row.click();
+      assert.equal(await row.getAttribute("aria-pressed"), "true");
+      assert.ok((await priority.getByRole("status").textContent()).startsWith(`${label}.`));
+      assert.equal(await priority.locator(".yks-priority-item").count(), 0, "The AYT upload fixture has only one exam");
+      await priority.getByText(/geçerli soru gerekir\.$/).last().waitFor();
+      const href = new URL(await priority.getByRole("link", { name: "Dersin konularını net kaybına göre sırala" }).getAttribute("href"), origin);
+      assert.equal(href.pathname, "/yks27/ayt/topics");
+      assert.equal(href.searchParams.get("track"), track);
+      assert.equal(href.searchParams.get("subject"), subject);
+      assert.equal(href.searchParams.get("range"), "5");
+      if (track === "say") {
+        await switcher.getByRole("link", { name: "Eşit Ağırlık", exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get("track") === "ea");
+      }
+    }
     assert.deepEqual(pageErrors, []);
-    console.log("PASS: AYT track switch and selected-track detail in a mobile viewport.");
+    console.log("PASS: AYT track switch, selected-track detail, and dashboard priority filters in a mobile viewport.");
   } finally {
     await browser.close();
   }
+}
+
+async function testDashboardPriority(page, origin) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${origin}/yks27/tyt/dashboard?range=5`);
+  const lostNet = page.getByRole("region", { name: "Kaybedilen net" });
+  const priority = page.getByRole("region", { name: "Çalışma önceliği" });
+  const topicLinks = priority.locator(".yks-priority-item a");
+  const topicUrls = async () => (await topicLinks.evaluateAll(links => links.map(link => link.href))).map(href => new URL(href));
+  await topicLinks.first().waitFor();
+  const initial = (await topicUrls()).map(url => url.searchParams.get("topic"));
+  assert.equal(initial.length, 3);
+  const turkish = lostNet.getByRole("button", { name: "Türkçe", exact: true });
+  assert.equal(await turkish.getAttribute("aria-pressed"), "false");
+  await turkish.press("Space");
+  assert.equal(await turkish.getAttribute("aria-pressed"), "true");
+  assert.match(await priority.getByRole("status").textContent(), /^Türkçe/);
+  const filtered = await topicUrls();
+  assert.equal(filtered.length, 3);
+  assert.ok(filtered.some(url => !initial.includes(url.searchParams.get("topic"))), "Filtering considers topics outside the overall top three");
+  for (const url of filtered) {
+    assert.equal(url.pathname, "/yks27/tyt/topics");
+    assert.equal(url.searchParams.get("range"), "5");
+    assert.equal(url.searchParams.get("subject"), "tyt_turkish");
+    assert.equal(url.searchParams.get("sort"), "impact");
+    assert.equal(url.searchParams.get("questions"), "missed");
+  }
+  await lostNet.getByRole("link", { name: "Çalışma önceliğine git" }).click();
+  await page.waitForURL(url => url.hash === "#study-priority-heading");
+  await priority.getByRole("button", { name: "Filtreyi kaldır" }).click();
+  assert.equal(await turkish.getAttribute("aria-pressed"), "false");
+  assert.ok(await turkish.evaluate(element => element === document.activeElement));
+  assert.deepEqual((await topicUrls()).map(url => url.searchParams.get("topic")), initial);
+  await turkish.click();
+  await turkish.click();
+  assert.equal(await turkish.getAttribute("aria-pressed"), "false");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Dashboard filters fit the mobile viewport");
 }
 
 async function placeLink(link, top) {
@@ -323,6 +383,7 @@ export async function testDetailBrowser({ origin, cookie, detailPath, cancelledP
     await page.getByRole("radio", { name: "İptal", exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('[data-question]').length === 2);
     assert.equal(await page.getByRole("cell", { name: "İptal · Doğru sayıldı", exact: true }).count(), 2);
+    await testDashboardPriority(page, origin);
     await testTopicFilters(page, origin);
     await testTopicRestoration(page, origin);
     assert.deepEqual(errors, [], "No hydration or client exceptions");

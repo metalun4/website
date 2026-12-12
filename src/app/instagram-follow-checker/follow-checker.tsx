@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type Ref } from "react";
-import { CircleAlert, FileJson, GitCompareArrows, ShieldCheck } from "lucide-react";
-import { Button, portfolioButtonVariants } from "@/components/ui/button";
+import { useEffect, useRef, useState, type Ref } from "react";
+import { Check, CircleAlert, FileJson, Files, GitCompareArrows, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   compareInstagramExports,
   type InstagramComparison,
   type InstagramExportKind,
   type InstagramFileResult,
 } from "@/lib/instagram-follow-checker";
+import styles from "./checker.module.css";
 import { ComparisonResults } from "./comparison-results";
 import type { InstagramFileRequest, InstagramFileResponse } from "./instagram-files.worker";
 
@@ -21,9 +22,10 @@ const readerUnavailable = "The local file reader couldn’t start. Reload this p
 function FilePicker({ kind, selection, onSelect, inputRef }: {
   kind: InstagramExportKind;
   selection: Selection | null;
-  onSelect: (kind: InstagramExportKind, event: ChangeEvent<HTMLInputElement>) => void;
+  onSelect: (kind: InstagramExportKind, files: File[]) => void;
   inputRef?: Ref<HTMLInputElement>;
 }) {
+  const [dragging, setDragging] = useState(false);
   const multiple = kind === "followers";
   const title = multiple ? "Followers" : "Following";
   const fileInputId = `instagram-${kind}`;
@@ -31,43 +33,65 @@ function FilePicker({ kind, selection, onSelect, inputRef }: {
   const errorId = `${fileInputId}-error`;
   const hasError = selection?.status === "error";
   const badFile = hasError && selection.fileIndex !== undefined ? selection.names[selection.fileIndex] : null;
+  const ready = selection?.status === "ready";
+  const FileIcon = ready ? Check : multiple ? Files : FileJson;
+  const action = multiple ? "Choose follower files" : "Choose following file";
 
   return (
-    <div className="min-w-0 p-4 sm:p-6">
-      <h3 className="text-base font-semibold tracking-tight">{title}</h3>
-      <p id={hintId} className="mt-1 text-sm leading-6 text-muted">
-        {multiple ? <>Select all <code translate="no">followers_*.json</code> files from the export.</> : <>Select <code translate="no">following.json</code> from the same export.</>}
-      </p>
-      <div className="relative mt-3 inline-block max-w-full">
-        <input
-          ref={inputRef}
-          id={fileInputId}
-          type="file"
-          accept=".json,application/json"
-          multiple={multiple}
-          aria-describedby={hasError ? `${hintId} ${errorId}` : hintId}
-          aria-invalid={hasError || undefined}
-          className="peer sr-only"
-          onChange={event => onSelect(kind, event)}
-        />
-        <label
-          htmlFor={fileInputId}
-          className={portfolioButtonVariants({
-            variant: "outline",
-            className: "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent",
-          })}
-        >
-          <FileJson size={17} className="shrink-0 text-accent" aria-hidden="true" />
-          {multiple ? "Choose follower files" : "Choose following file"}
-        </label>
+    <div
+      className={styles.picker}
+      role="group"
+      aria-labelledby={`${fileInputId}-title`}
+      data-state={dragging ? "dragging" : selection?.status}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+          setDragging(false);
+        }
+      }}
+      onDrop={event => {
+        event.preventDefault();
+        setDragging(false);
+        onSelect(kind, Array.from(event.dataTransfer.files));
+      }}
+    >
+      <div className={styles.fileRow}>
+        <FileIcon className={styles.fileIcon} size={24} aria-hidden="true" />
+        <div className="min-w-0">
+          <h3 id={`${fileInputId}-title`}>{title}</h3>
+          <p id={hintId} className={ready ? "sr-only" : "mt-1 text-sm text-muted"}>
+            {multiple ? <>All <code translate="no">followers_*.json</code> files</> : <code translate="no">following.json</code>}
+          </p>
+          {selection && (
+            <ul aria-label={multiple ? "Selected follower files" : "Selected following files"} className={styles.filenames} translate="no">
+              {selection.names.map((name, index) => <li key={index}><bdi>{name}</bdi></li>)}
+            </ul>
+          )}
+        </div>
+        <div className={styles.choose}>
+          <input
+            ref={inputRef}
+            id={fileInputId}
+            type="file"
+            accept=".json,application/json"
+            multiple={multiple}
+            aria-describedby={hasError ? `${hintId} ${errorId}` : hintId}
+            aria-invalid={hasError || undefined}
+            className="sr-only"
+            onChange={event => {
+              onSelect(kind, Array.from(event.currentTarget.files ?? []));
+              event.currentTarget.value = "";
+            }}
+          />
+          <label htmlFor={fileInputId}>{action}</label>
+        </div>
       </div>
-      {selection && (
-        <ul aria-label={multiple ? "Selected follower files" : "Selected following files"} className="mt-3 space-y-1 text-sm font-medium wrap-anywhere" translate="no">
-          {selection.names.map((name, index) => <li key={`${index}-${name}`}><bdi>{name}</bdi></li>)}
-        </ul>
-      )}
-      <p role="status" className="mt-2 text-sm leading-6 text-muted">
-        {!selection && (multiple ? "No files selected" : "No file selected")}
+      <p role="status" className={styles.status}>
         {selection?.status === "reading" && "Reading files…"}
         {selection?.status === "ready" && (
           <>
@@ -77,8 +101,8 @@ function FilePicker({ kind, selection, onSelect, inputRef }: {
         )}
       </p>
       {hasError && (
-        <div id={errorId} role="alert" className="mt-2 flex items-start gap-2 text-sm leading-6">
-          <CircleAlert size={16} className="mt-1 shrink-0 text-accent" aria-hidden="true" />
+        <div id={errorId} role="alert" className={styles.error}>
+          <CircleAlert size={16} className="mt-1 shrink-0" aria-hidden="true" />
           <p className="min-w-0 wrap-anywhere">
             {badFile && selection.names.length > 1 && <><strong translate="no"><bdi>{badFile}</bdi></strong>{". "}</>}
             {selection.message}
@@ -137,20 +161,21 @@ export function FollowChecker() {
     };
   }, []);
 
-  function selectFiles(kind: InstagramExportKind, { currentTarget }: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(currentTarget.files ?? []);
-    if (files.length === 0) return;
-    currentTarget.value = "";
-
+  function selectFiles(kind: InstagramExportKind, files: File[]) {
+    if (!files.length) return;
+    const activeWorker = worker.current;
     const id = ++nextId.current;
     const names = files.map(file => file.name);
-    const selection: Selection = worker.current
-      ? { id, names, status: "reading" }
-      : { id, names, status: "error", message: readerUnavailable };
+    const error = kind === "following" && files.length > 1
+      ? "Choose only following.json for this list."
+      : !activeWorker ? readerUnavailable : null;
+    const selection: Selection = error
+      ? { id, names, status: "error", message: error }
+      : { id, names, status: "reading" };
     setSelections(current => ({ ...current, [kind]: selection }));
     setComparison(null);
     setCleared(false);
-    worker.current?.postMessage({ type: "read", kind, id, files } satisfies InstagramFileRequest);
+    if (!error) activeWorker?.postMessage({ type: "read", kind, id, files } satisfies InstagramFileRequest);
   }
 
   function clear() {
@@ -166,19 +191,14 @@ export function FollowChecker() {
 
   return (
     <>
-      <section aria-labelledby="compare-heading" className="rounded-xl border border-border bg-surface">
-        <div className="border-b border-border p-4 sm:p-6">
-          <h2 id="compare-heading" className="text-xl font-semibold tracking-tight">Compare your files</h2>
-          <p className="mt-2 flex items-start gap-2 text-sm leading-6 text-muted">
-            <ShieldCheck size={17} className="mt-1 shrink-0 text-accent" aria-hidden="true" />
-            <span>Your Instagram data stays on your device. Files are processed locally in your browser and are never uploaded or stored on our servers.</span>
-          </p>
-        </div>
-        <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+      <section aria-labelledby="compare-heading" className={styles.compare}>
+        <h2 id="compare-heading">Compare your files</h2>
+        <p className={styles.intro}>Use both lists from the same export.<span className={styles.dragHint}> You can also drag and drop files.</span></p>
+        <div className={styles.fields}>
           <FilePicker kind="followers" selection={followers} onSelect={selectFiles} inputRef={followersInput} />
           <FilePicker kind="following" selection={following} onSelect={selectFiles} />
         </div>
-        <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 sm:px-6">
+        <div className={styles.actions}>
           <Button
             appearance="portfolio"
             type="button"
@@ -203,6 +223,10 @@ export function FollowChecker() {
             {comparison && `Comparison complete. ${comparison.notFollowingBack.length.toLocaleString("en")} accounts not following back.`}
           </p>
         </div>
+        <p id="privacy-and-security" className={styles.privacy}>
+          <ShieldCheck size={17} aria-hidden="true" />
+          Your files stay on this device. No upload or sign-in required.
+        </p>
         <noscript><p className="px-4 pb-4 text-sm text-muted sm:px-6">Enable JavaScript to compare files in your browser.</p></noscript>
       </section>
       {comparison && <ComparisonResults comparison={comparison} />}

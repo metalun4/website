@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, UsersRound } from "lucide-react";
 import { pharmacyIcon } from "@/lib/pharmacy-icon";
@@ -69,13 +68,13 @@ export function ToolsMenu({ label = "Tools", currentPath }: { label?: string; cu
           const isCurrent = (currentPath ?? pathname) === tool.href;
           return (
             <li key={tool.href}>
-              <Link
+              {/* The map needs the document policy served on its own route. */}
+              <a
                 href={tool.href}
-                prefetch={false}
                 lang={tool.lang}
                 aria-current={isCurrent ? "page" : undefined}
-                onNavigate={event => {
-                  if (!isCurrent || !menuRef.current) return;
+                onClick={event => {
+                  if (!isCurrent || !menuRef.current || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   closeAndFocusTrigger(menuRef.current);
                 }}
@@ -83,7 +82,7 @@ export function ToolsMenu({ label = "Tools", currentPath }: { label?: string; cu
               >
                 {tool.icon}
                 {tool.label}
-              </Link>
+              </a>
             </li>
           );
         })}

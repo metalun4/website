@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async headers() {
+    return [
+      // The MapLibre worker fetches vector tiles under its own response policy.
+      {
+        source: "/_next/static/media/maplibre-gl-worker.:hash.mjs",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; script-src 'self'; connect-src 'self' https://tiles.openfreemap.org" }],
+      },
+    ];
+  },
   async redirects() {
     return ["www.aydemir.website", "baris.aydemir.website", "www.baris.aydemir.website"].map(host => ({
       source: "/:path*",
