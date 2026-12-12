@@ -1,10 +1,10 @@
 // npm run dev:isolated — http://127.0.0.1:3457, with a disposable SQLite file.
 // Seeded only from repository goldens. For state QA, stdin accepts
 // fail-detail on/off, empty on/off, and shutdown.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import { createAdminAuth } from "../src/lib/admin-auth.ts";
 import { hash } from "../src/lib/auth-config.ts";
 import { transaction } from "../src/lib/db/connection.ts";
@@ -96,17 +96,24 @@ process.stdin.on("data", chunk => {
     }
   }).catch(error => console.error("Isolated QA command failed:", error.message));
 });
+const childEnv = { ...process.env, ...env, YKS_ISOLATED: "1" };
 const child = spawn(process.execPath, ["--import", "./scripts/without-dotenv.mjs", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", "3457"],
-  { env: { ...process.env, ...env, YKS_ISOLATED: "1" }, stdio: "inherit", windowsHide: true });
+  { env: childEnv, stdio: "inherit", windowsHide: true });
 let closing;
 function close() {
   return closing ??= (async () => {
     process.stdin.pause();
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, "exit");
-      child.kill();
+      if (process.platform === "win32" && child.pid) {
+        // Terminate the process tree so Next's grandchild start-server.js releases port 3457 and SQLite handles.
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      } else {
+        child.kill();
+      }
       await exited;
     }
+    await rm(".impeccable/review/isolated-session.json", { force: true });
     await isolated.close();
   })();
 }
