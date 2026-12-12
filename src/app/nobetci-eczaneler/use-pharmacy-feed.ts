@@ -16,6 +16,7 @@ type FeedSample = {
 
 const browserTimeoutMs = 20000;
 const maxTimerDelay = 2147483647;
+const maxReportedAgeMs = 3600 * 1000;
 
 function readFeed(value: unknown, city: PharmacyCity): PharmacyResponse | null {
   if (!value || typeof value !== "object") return null;
@@ -86,7 +87,7 @@ export function usePharmacyFeed(city: PharmacyCity | null) {
         const fetchedAt = Date.parse(data?.lastSuccessfulFetchAt ?? "") || 0;
         const originDate = Date.parse(response.headers.get("date") ?? "") || 0;
         const age = Number(response.headers.get("age"));
-        ageMs = Number.isFinite(age) && age >= 0 ? age * 1000 : 0;
+        ageMs = Number.isFinite(age) && age >= 0 ? Math.min(age * 1000, maxReportedAgeMs) : 0;
         serverTime = Math.max(originDate, fetchedAt) + ageMs;
         retryHeader = response.headers.get("retry-after");
         defaultRetry = response.status === 429 ? 60 : failed ? 10 : undefined;

@@ -5,6 +5,7 @@ import { PharmacyUpstreamError, type ProviderFailureReason } from "./pharmacy-up
 
 const maximumDisplayMs = 24 * 60 * 60 * 1000;
 const providerCooldownSeconds = 60;
+const maxConcurrentLiveFetches = 4;
 
 function unavailable(
   city: PharmacyCity,
@@ -105,6 +106,7 @@ async function loadProviderSnapshot(city: PharmacyCity, fetchSource: typeof fetc
 export function createPharmacyFeedLoader(fetchSource: typeof fetch = (...args) => fetch(...args), now = () => new Date()) {
   // Best effort within a warm instance. The Next Data Cache and CDN share validated snapshots.
   const inFlight = new Map<PharmacyCity, Promise<PharmacyResponse>>();
+  const liveActive = new Map<PharmacyCity, number>();
   const cooldowns = new Map<PharmacyCity, { until: number; error: UncacheablePharmacyFeed }>();
   const recent = new Map<PharmacyCity, PharmacyResponse>();
 
@@ -139,9 +141,19 @@ export function createPharmacyFeedLoader(fetchSource: typeof fetch = (...args) =
     const existing = inFlight.get(city);
     if (existing) return existing.catch(error => {
       // A response that prohibits reuse cannot satisfy a collapsed request.
-      // Each waiter performs one independent bounded fetch, without rejoining
-      // the in-flight queue or recursively retrying another live-only result.
-      if (error instanceof UncacheablePharmacyFeed && error.retryAfter === 0) return requestSnapshot(city);
+      // Bound concurrent live fallbacks per city so traffic spikes cannot fan out indefinitely upstream.
+      if (error instanceof UncacheablePharmacyFeed && error.retryAfter === 0) {
+        const running = liveActive.get(city) ?? 0;
+        if (running >= maxConcurrentLiveFetches) {
+          throw new UncacheablePharmacyFeed(unavailable(city, "rate-limited"), 5);
+        }
+        liveActive.set(city, running + 1);
+        return requestSnapshot(city).finally(() => {
+          const remaining = (liveActive.get(city) ?? 1) - 1;
+          if (remaining <= 0) liveActive.delete(city);
+          else liveActive.set(city, remaining);
+        });
+      }
       throw error;
     });
 

@@ -672,3 +672,45 @@ test("generates destination-only coordinate URLs for both map apps", () => {
   assert.equal(new URL(apple).searchParams.get("destination"), "40.978016,29.076084");
   assert.equal(new URL(apple).searchParams.has("source"), false);
 });
+
+test("İstanbul preserves remaining upstream freshness when max-age exceeds 300s and Age exceeds 300s", async () => {
+  const { response, data } = await snapshot("istanbul", async () => turkpidyaResponse(allDistrictsPayload(), {
+    "Cache-Control": "public, max-age=600",
+    Age: "305",
+  }), istanbulNow);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cdn-cache-control"), "public, must-revalidate, s-maxage=295");
+  assert.equal(data.dutyDateStatus, "verified");
+  assert.equal(data.pharmacies.length, 39);
+});
+
+test("retryAfterSeconds clamps extreme upstream Retry-After values", () => {
+  assert.equal(retryAfterSeconds("86400"), 300);
+  assert.equal(retryAfterSeconds(String(Number.MAX_SAFE_INTEGER)), 300);
+  assert.equal(retryAfterSeconds("Wed, 08 Nov 2028 12:00:00 GMT", Date.parse(noon)), 300);
+});
+
+test("concurrent live-only bursts cap upstream fanout instead of amplifying indefinitely", async () => {
+  let releaseFirst = () => {};
+  const firstRequest = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let releaseFollowups = () => {};
+  const followupGate = new Promise<void>(resolve => { releaseFollowups = resolve; });
+  let calls = 0;
+  const now = () => new Date(istanbulNow);
+  const loader = createPharmacyFeedLoader(async () => {
+    const requestNumber = ++calls;
+    if (requestNumber === 1) await firstRequest;
+    else await followupGate;
+    return turkpidyaResponse(allDistrictsPayload(), { "Cache-Control": "no-store" });
+  }, now);
+
+  const pending = Array.from({ length: 12 }, () => createPharmacyResponse("istanbul", loader, now));
+  assert.equal(calls, 1);
+  releaseFirst();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(calls, 5, "primary request plus 4 live fallback slots cap concurrent upstream calls");
+  releaseFollowups();
+  const responses = await Promise.all(pending);
+  assert.equal(responses.filter(r => r.status === 200).length, 5);
+  assert.equal(responses.filter(r => r.status === 503).length, 7);
+});

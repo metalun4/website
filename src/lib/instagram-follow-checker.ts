@@ -22,6 +22,9 @@ export type InstagramComparison = {
 };
 
 const maxFileSize = 32 * 1024 * 1024;
+const maxFileCount = 50;
+const maxTotalFileSize = 64 * 1024 * 1024;
+const maxUniqueUsernames = 500_000;
 const usernameOrder = new Intl.Collator("en", { sensitivity: "base" });
 
 class InstagramExportError extends Error {}
@@ -85,8 +88,12 @@ export async function readInstagramFiles(
   kind: InstagramExportKind,
   signal?: AbortSignal,
 ): Promise<InstagramFileResult> {
+  if (files.length > maxFileCount) {
+    return { status: "error", message: `You can select up to ${maxFileCount} JSON files at once.` };
+  }
   const usernames = new Map<string, string>();
   let skipped = 0;
+  let totalBytes = 0;
 
   // Read shards in sequence so only one file's raw JSON needs to be in memory at a time.
   for (const [fileIndex, file] of files.entries()) {
@@ -94,15 +101,27 @@ export async function readInstagramFiles(
     if (file.size > maxFileSize) {
       return { status: "error", message: "Each JSON file can be up to 32 MB.", fileIndex };
     }
+    totalBytes += file.size;
+    if (totalBytes > maxTotalFileSize) {
+      return { status: "error", message: "Selected JSON files can total up to 64 MB.", fileIndex };
+    }
 
     try {
       const text = await file.text();
       if (signal?.aborted) break;
       const parsed = parseInstagramExport(text, kind);
+      if (parsed.usernames.size > maxUniqueUsernames) {
+        return { status: "error", message: `Exports with more than ${maxUniqueUsernames.toLocaleString("en")} accounts are not supported.`, fileIndex };
+      }
       if (files.length === 1) return { status: "ready", data: parsed };
 
       for (const [key, username] of parsed.usernames) {
-        if (!usernames.has(key)) usernames.set(key, username);
+        if (!usernames.has(key)) {
+          if (usernames.size >= maxUniqueUsernames) {
+            return { status: "error", message: `Exports with more than ${maxUniqueUsernames.toLocaleString("en")} accounts are not supported.`, fileIndex };
+          }
+          usernames.set(key, username);
+        }
       }
       skipped += parsed.skipped;
     } catch (error) {

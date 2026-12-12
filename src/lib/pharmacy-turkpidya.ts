@@ -185,16 +185,16 @@ function responseLifetime(headers: Headers, now: number) {
   const prohibitsReuse = /(?:^|,)\s*(?:private|no-cache|no-store)\s*(?:[=,]|$)/i.test(cacheControl);
   const declaredAges = [...cacheControl.matchAll(/(?:^|,)\s*(?:s-maxage|max-age)\s*=\s*"?(\d+)"?\s*(?=,|$)/gi)]
     .map(match => Number(match[1]));
-  // A zero lifetime requires a new upstream request; it does not invalidate the
-  // response just fetched. Positive lifetimes and response age still bound its
-  // presentation in this client, independently of permission to reuse it.
-  const maxAge = Math.min(settings.cacheSeconds, ...declaredAges.filter(age => age > 0)) * 1000;
+  const positiveAges = declaredAges.filter(age => age > 0);
+  // Subtract response age from the upstream's positive lifetime first, then cap the remaining lifetime to our local cache ceiling.
+  const upstreamMaxAge = (positiveAges.length ? Math.min(...positiveAges) : settings.cacheSeconds) * 1000;
   const age = headers.get("age") ?? "";
   const ageMs = /^\d+$/.test(age) ? Number(age) * 1000 : 0;
   const originDate = Date.parse(headers.get("date") ?? "");
   const apparentAge = Number.isFinite(originDate) ? now - originDate : 0;
+  const remainingUpstream = Math.max(0, upstreamMaxAge - Math.max(ageMs, apparentAge));
   return {
-    milliseconds: Math.max(0, maxAge - Math.max(ageMs, apparentAge)),
+    milliseconds: Math.min(settings.cacheSeconds * 1000, remainingUpstream),
     reusable: !prohibitsReuse && !declaredAges.includes(0),
   };
 }

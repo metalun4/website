@@ -103,6 +103,22 @@ test("identifies a malformed shard and rejects an unreadable or oversized file",
   const oversized = await readInstagramFiles([{ size: 33 * 1024 * 1024, text: async () => assert.fail("Should not read oversized files") }], "following");
   assert.equal(oversized.status, "error");
   assert.match(oversized.message, /32 MB/);
+
+  const tooManyFiles = await readInstagramFiles(
+    Array.from({ length: 51 }, () => ({ size: 10, text: async () => assert.fail("Should not read beyond file cap") })),
+    "followers",
+  );
+  assert.equal(tooManyFiles.status, "error");
+  assert.match(tooManyFiles.message, /up to 50 JSON files/);
+
+  const tooLargeTotal = await readInstagramFiles([
+    { size: 30 * 1024 * 1024, text: async () => followersJson("demo_a") },
+    { size: 30 * 1024 * 1024, text: async () => followersJson("demo_b") },
+    { size: 10 * 1024 * 1024, text: async () => assert.fail("Should not read past cumulative size cap") },
+  ], "followers");
+  assert.equal(tooLargeTotal.status, "error");
+  assert.equal(tooLargeTotal.fileIndex, 2);
+  assert.match(tooLargeTotal.message, /total up to 64 MB/);
 });
 
 test("cancels an in-flight read before it can produce results", async () => {

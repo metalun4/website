@@ -71,14 +71,18 @@ export function istanbulDay(now: Date) {
   return { date, midnight };
 }
 
+export const maxRetryAfterSeconds = 300;
+
 export function retryAfterSeconds(header: string | null, now = Date.now()) {
   if (!header) return undefined;
   if (/^\d+$/.test(header)) {
     const seconds = Number(header);
-    return Number.isSafeInteger(seconds) ? Math.max(1, seconds) : undefined;
+    return Number.isSafeInteger(seconds) ? Math.min(maxRetryAfterSeconds, Math.max(1, seconds)) : undefined;
   }
   const deadline = Date.parse(header);
-  return Number.isFinite(deadline) ? Math.max(1, Math.ceil((deadline - now) / 1000)) : undefined;
+  return Number.isFinite(deadline)
+    ? Math.min(maxRetryAfterSeconds, Math.max(1, Math.ceil((deadline - now) / 1000)))
+    : undefined;
 }
 
 function searchText(value: string) {

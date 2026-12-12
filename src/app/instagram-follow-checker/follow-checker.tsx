@@ -115,32 +115,24 @@ function FilePicker({ kind, selection, onSelect, inputRef }: {
 
 export function FollowChecker() {
   const [selections, setSelections] = useState<Selections>(emptySelections);
-  const [comparison, setComparison] = useState<InstagramComparison | null>(null);
+  const [comparison, setComparison] = useState<{ id: number; data: InstagramComparison } | null>(null);
   const [cleared, setCleared] = useState(false);
   const worker = useRef<Worker | null>(null);
   const nextId = useRef(0);
   const followersInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  function startWorker(): Worker | null {
+    if (worker.current) return worker.current;
     let reader: Worker;
     try {
       // Load the first-party worker with the page. Selected files are only sent to this worker in memory.
       reader = new Worker(new URL("./instagram-files.worker.ts", import.meta.url), { type: "module" });
     } catch {
-      return;
+      return null;
     }
 
-    reader.onmessage = ({ data: { kind, id, result } }: MessageEvent<InstagramFileResponse>) => {
-      setSelections(current => {
-        const selection = current[kind];
-        if (selection?.id !== id || selection.status !== "reading") return current;
-        return { ...current, [kind]: { id, names: selection.names, ...result } };
-      });
-    };
-
-    reader.onerror = event => {
-      event.preventDefault();
-      worker.current = null;
+    const failPendingReads = () => {
+      if (worker.current === reader) worker.current = null;
       reader.terminate();
       setSelections(current => {
         const updated = { ...current };
@@ -154,16 +146,38 @@ export function FollowChecker() {
       });
     };
 
+    reader.onmessage = ({ data: { kind, id, result } }: MessageEvent<InstagramFileResponse>) => {
+      setSelections(current => {
+        const selection = current[kind];
+        if (selection?.id !== id || selection.status !== "reading") return current;
+        return { ...current, [kind]: { id, names: selection.names, ...result } };
+      });
+    };
+
+    reader.onerror = event => {
+      event.preventDefault();
+      failPendingReads();
+    };
+    reader.onmessageerror = () => {
+      failPendingReads();
+    };
+
     worker.current = reader;
+    return reader;
+  }
+
+  useEffect(() => {
+    startWorker();
     return () => {
+      const active = worker.current;
       worker.current = null;
-      reader.terminate();
+      active?.terminate();
     };
   }, []);
 
   function selectFiles(kind: InstagramExportKind, files: File[]) {
     if (!files.length) return;
-    const activeWorker = worker.current;
+    const activeWorker = startWorker();
     const id = ++nextId.current;
     const names = files.map(file => file.name);
     const error = kind === "following" && files.length > 1
@@ -204,7 +218,7 @@ export function FollowChecker() {
             type="button"
             disabled={!canCompare}
             onClick={() => {
-              if (canCompare) setComparison(compareInstagramExports(followers.data, following.data));
+              if (canCompare) setComparison({ id: ++nextId.current, data: compareInstagramExports(followers.data, following.data) });
             }}
           >
             <GitCompareArrows size={17} aria-hidden="true" /> Compare
@@ -220,7 +234,7 @@ export function FollowChecker() {
           </Button>
           <p role="status" className="sr-only">
             {cleared && "Files and results cleared."}
-            {comparison && `Comparison complete. ${comparison.notFollowingBack.length.toLocaleString("en")} accounts not following back.`}
+            {comparison && `Comparison complete. ${comparison.data.notFollowingBack.length.toLocaleString("en")} accounts not following back.`}
           </p>
         </div>
         <p id="privacy-and-security" className={styles.privacy}>
@@ -229,7 +243,7 @@ export function FollowChecker() {
         </p>
         <noscript><p className="px-4 pb-4 text-sm text-muted sm:px-6">Enable JavaScript to compare files in your browser.</p></noscript>
       </section>
-      {comparison && <ComparisonResults comparison={comparison} />}
+      {comparison && <ComparisonResults key={comparison.id} comparison={comparison.data} />}
     </>
   );
 }
