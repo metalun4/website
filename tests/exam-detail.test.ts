@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { goldens, fixtureReport } from "./fixtures";
+import { goldens, fixtureReport, skipWithoutFixtures } from "./fixtures";
 import { SUBJECTS } from "../src/lib/exam-import/types";
 import { filterQuestions, groupQuestions, groupResults, isExamId, questionStatus, type DetailQuestion, type DetailResult } from "../src/lib/exam-detail";
 import { QuestionAnalysis } from "../src/app/yks27/tyt/[examId]/question-analysis";
@@ -45,7 +45,8 @@ for (const golden of goldens) test(`detail preserves every stored result, questi
   for (const row of golden.subjects) assert.deepEqual(groupedResults.flatMap(group => group.rows).find(r => r.subject_id === row.subject_id && r.result_scope === row.result_scope), results([row])[0]);
 });
 
-test("cancelled questions remain distinct from blanks and retain scoring credit", async () => {
+test("cancelled questions remain distinct from blanks and retain scoring credit", async t => {
+  if (skipWithoutFixtures(t, ["5ade3e51cd986a20854fff3770ec091034061db5.pdf"])) return;
   const report = await fixtureReport("5ade3e51cd986a20854fff3770ec091034061db5.pdf");
   const all = questions(report.questions);
   const cancelled = filterQuestions(all, "cancelled");

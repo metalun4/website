@@ -65,8 +65,9 @@ export const pdfDecodeControls = {
       decoded = decompress(bytes, { maxOutputLength: limit });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") rejectLimit();
-      // A malformed native stream may still have produced intermediate output.
-      budget.remaining -= 2 * limit;
+      // Charge a bounded estimate for malformed streams that fall back to JS decoding without wiping out the budget on small checksum quirks.
+      const fallbackCharge = Math.min(2 * limit, Math.max(bytes.byteLength * 4, 64 * 1024));
+      budget.remaining = Math.max(0, budget.remaining - fallbackCharge);
       return null;
     }
     reserveDecodeBytes(decoded.byteLength);

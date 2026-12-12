@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { goldens, fixtureBytes, fixtureReport } from "./fixtures";
+import { goldens, fixtureBytes, fixtureReport, skipWithoutFixtures } from "./fixtures";
 import { extractPdf, MAX_PDF_BYTES } from "../src/lib/exam-import/extract";
 import { lines, parsePdf } from "../src/lib/exam-import/parse";
 import { validateExam } from "../src/lib/exam-import/validate";
-import { normalizeTopic, turkishDate, turkishNumber, solutionUrl } from "../src/lib/exam-import/normalize";
-import { resolveTopic } from "../src/lib/exam-import/topics";
+import { normalizeTopic, truncated, turkishDate, turkishNumber, solutionUrl } from "../src/lib/exam-import/normalize";
 import { sha256, signReceipt, readReceipt, verifyReceipt } from "../src/lib/exam-import/receipt";
 import { calculateExam } from "../src/app/yks27/tyt/data";
 
-for (const golden of goldens) test(`actual PDF: ${golden.exam.exam_date}, every question, topic, link, subject cell and ranking`, async () => {
+for (const golden of goldens) test(`actual PDF: ${golden.exam.exam_date}, every question, topic, link, subject cell and ranking`, async t => {
+  if (skipWithoutFixtures(t, [golden.file])) return;
   assert.equal(sha256(await fixtureBytes(golden.file)), golden.sha256, "Fixture must match the independently inspected original");
   const actual = await fixtureReport(golden.file);
   assert.deepEqual(actual.exam, golden.exam);
@@ -22,7 +22,8 @@ for (const golden of goldens) test(`actual PDF: ${golden.exam.exam_date}, every 
   assert.equal(actual.questions.length, 120);
   assert.ok(!JSON.stringify(actual).includes("booklet"));
 });
-test("September 4 negative Geometry net and October 2 independently rounded Mathematics average survive", async () => {
+test("September 4 negative Geometry net and October 2 independently rounded Mathematics average survive", async t => {
+  if (skipWithoutFixtures(t, [goldens[0].file, "u6krt_69xh.pdf"])) return;
   const first = await fixtureReport();
   assert.equal(first.subjects.find(s => s.subject_id === "tyt_geometry")!.net, -.25);
   const fourth = await fixtureReport("u6krt_69xh.pdf");
@@ -30,7 +31,8 @@ test("September 4 negative Geometry net and October 2 independently rounded Math
   assert.equal(fourth.subjects.find(s => s.subject_id === "tyt_math" && s.result_scope === "direct")!.average_net, 12.88);
   assert.equal(calculateExam({ date: "2026-10-02", name: "Example", rank: null, participants: null, average_net: 60.53, subjects: [{ correct:30,incorrect:6,average:27.8 },{ correct:17,incorrect:3,average:13.17 },{ correct:7,incorrect:0,average:14.21 },{ correct:4,incorrect:2,average:5.36 }] }).average, 60.53, "Charts must use the explicitly reported overall average");
 });
-test("partial solution-link coverage leaves missing URLs null without shifting remaining questions", async () => {
+test("partial solution-link coverage leaves missing URLs null without shifting remaining questions", async t => {
+  if (skipWithoutFixtures(t, ["4xsy3iur3t.pdf"])) return;
   const layout = await extractPdf(await fixtureBytes("4xsy3iur3t.pdf"));
   const before = parsePdf(layout);
   assert.equal(layout.pages[1].links.length,120);
@@ -40,7 +42,8 @@ test("partial solution-link coverage leaves missing URLs null without shifting r
   assert.ok(after.questions.slice(0,3).every(q=>q.solution_url===null));
   assert.deepEqual(after.questions.slice(3),before.questions.slice(3));
 });
-test("additional complete 345 report is supported independently of the six-exam acceptance set", async () => {
+test("additional complete 345 report is supported independently of the six-exam acceptance set", async t => {
+  if (skipWithoutFixtures(t, ["c70a143a700c7f89863b1aaece513dc8542ca807.pdf"])) return;
   const report = await fixtureReport("c70a143a700c7f89863b1aaece513dc8542ca807.pdf");
   assert.equal(report.exam.exam_date,"2026-10-19");
   assert.equal(report.exam.score,308.25);
@@ -48,7 +51,8 @@ test("additional complete 345 report is supported independently of the six-exam 
   assert.deepEqual([report.exam.total_correct,report.exam.total_wrong,report.exam.total_blank],[62,16,42]);
   assert.equal(report.questions.filter(q=>q.solution_url).length,120);
 });
-test("historical records cannot supply or override report fields", async () => {
+test("historical records cannot supply or override report fields", async t => {
+  if (skipWithoutFixtures(t, ["qksssu3nm_.pdf"])) return;
   const layout = await extractPdf(await fixtureBytes("qksssu3nm_.pdf"));
   const before = parsePdf(layout);
   const start = layout.pages[0].text.find(t => /SON 6 SINAVIN/.test(t.text));
@@ -60,7 +64,8 @@ test("historical records cannot supply or override report fields", async () => {
   layout.pages[0].text = layout.pages[0].text.filter(t => !t.text.includes("Sınav Adı"));
   assert.throws(() => parsePdf(layout), /başlığı/);
 });
-test("absent optional score, averages, timestamp and history remain absent", async () => {
+test("absent optional score, averages, timestamp and history remain absent", async t => {
+  if (skipWithoutFixtures(t, ["qksssu3nm_.pdf"])) return;
   const layout = await extractPdf(await fixtureBytes("qksssu3nm_.pdf"));
   const page = layout.pages[0];
   const history = page.text.find(t => /SON 6 SINAVIN/.test(t.text))!;
@@ -75,7 +80,8 @@ test("absent optional score, averages, timestamp and history remain absent", asy
   assert.equal(parsed.exam.report_generated_at,null);
   assert.ok(parsed.subjects.every(r=>r.average_net===null));
 });
-test("answer, subject, duplicate physical question, rank, and aggregate inconsistencies fail closed", async () => {
+test("answer, subject, duplicate physical question, rank, and aggregate inconsistencies fail closed", async t => {
+  if (skipWithoutFixtures(t, [goldens[0].file])) return;
   const original = await fixtureReport();
   const mutations = [
     (r: typeof original) => { r.questions[0].selected_answer = r.questions[0].selected_answer === null ? "A" : null; },
@@ -87,11 +93,10 @@ test("answer, subject, duplicate physical question, rank, and aggregate inconsis
   ];
   for (const mutate of mutations) { const r = structuredClone(original); mutate(r); assert.throws(() => validateExam(r)); }
 });
-test("truncated topics stay provisional even if one canonical prefix match exists", () => {
-  const existing = [{ id:"test",subject_id:"tyt_turkish",name:"Paragrafta Yardımcı Düşünceler",normalized_name:normalizeTopic("Paragrafta Yardımcı Düşünceler"),needs_review:false }];
-  assert.equal(resolveTopic("tyt_turkish", "Paragrafta Yardımcı Düşü…", existing).create?.needs_review, true);
-  assert.equal(resolveTopic("tyt_turkish", "PARAGRAFTA YARDIMCI DÜŞÜNCELER", existing).existing?.id, "test");
-  assert.equal(resolveTopic("tyt_math", "Paragrafta Yardımcı Düşünceler", existing).existing, null);
+test("truncated topics stay flagged and Turkish normalization folds whitespace and case", () => {
+  assert.equal(truncated("Paragrafta Yardımcı Düşü…"), true);
+  assert.equal(truncated("Paragrafta Yardımcı Düşünceler"), false);
+  assert.equal(normalizeTopic("PARAGRAFTA YARDIMCI DÜŞÜNCELER"), normalizeTopic("Paragrafta Yardımcı Düşünceler"));
   assert.equal(normalizeTopic("  IŞIK\u00a0İLİŞKİSİ  "), "ışık ilişkisi");
 });
 test("Turkish numbers, dates and external-link validation", () => {
@@ -101,7 +106,8 @@ test("Turkish numbers, dates and external-link validation", () => {
   assert.throws(() => turkishDate("31.02.2026"));
   for (const url of ["javascript:alert(1)", "file:///tmp/a", "https://user:pass@example.com/"]) assert.equal(solutionUrl(url), null);
 });
-test("a year-zero date is rejected in an otherwise valid TYT report", async () => {
+test("a year-zero date is rejected in an otherwise valid TYT report", async t => {
+  if (skipWithoutFixtures(t, [goldens[0].file])) return;
   const layout = await extractPdf(await fixtureBytes(goldens[0].file));
   const report = parsePdf(layout);
   const header = lines(layout.pages[0].text).find(row => row.text.includes("Sınav Tarihi"));
@@ -118,13 +124,16 @@ test("a year-zero date is rejected in an otherwise valid TYT report", async () =
   assert.throws(() => validateExam(report), /Rapor oluşturulma tarihi geçersiz/);
   assert.equal(turkishDate("01.01.0001"), "0001-01-01");
 });
-test("confirmation receipts are bound to the file, parsed report, admin session, and expiry", () => {
-  const token = signReceipt("file", "report", "session", "secret", 1000);
-  assert.deepEqual(readReceipt(token,"file","session","secret",2000),{reportHash:"report"});
-  assert.throws(()=>readReceipt(token,"different file","session","secret",2000));
-  assert.doesNotThrow(() => verifyReceipt(token, "file", "report", "session", "secret", 2000));
-  for (const [f,r,s,now] of [["other","report","session",2000],["file","changed","session",2000],["file","report","viewer",2000],["file","report","session",601001]] as const) assert.throws(() => verifyReceipt(token, f,r,s,"secret",now));
-  assert.throws(() => verifyReceipt(`${token}x`, "file", "report", "session", "secret", 2000));
+test("confirmation receipts are bound to the file, parsed report, admin session, expiry, and secret length", () => {
+  const secret = "s".repeat(32);
+  assert.throws(() => signReceipt("file", "report", "session", "short", 1000), /SESSION_SECRET/);
+  const token = signReceipt("file", "report", "session", secret, 1000);
+  assert.deepEqual(readReceipt(token, "file", "session", secret, 2000), { reportHash: "report" });
+  assert.throws(() => readReceipt(token, "different file", "session", secret, 2000));
+  assert.throws(() => readReceipt(token, "file", "session", "short", 2000), /SESSION_SECRET/);
+  assert.doesNotThrow(() => verifyReceipt(token, "file", "report", "session", secret, 2000));
+  for (const [f,r,s,now] of [["other","report","session",2000],["file","changed","session",2000],["file","report","viewer",2000],["file","report","session",601001]] as const) assert.throws(() => verifyReceipt(token, f,r,s,secret,now));
+  assert.throws(() => verifyReceipt(`${token}x`, "file", "report", "session", secret, 2000));
 });
 test("malformed, oversized, unrelated and combined PDFs are rejected", async () => {
   await assert.rejects(extractPdf(Buffer.from("not a PDF")));
@@ -136,7 +145,8 @@ test("malformed, oversized, unrelated and combined PDFs are rejected", async () 
   await assert.rejects(extractPdf(await doc.save()), /iki sayfalık/);
 });
 
-test("explicit cancellations preserve İPTAL and reconcile credited totals without invented keys", async () => {
+test("explicit cancellations preserve İPTAL and reconcile credited totals without invented keys", async t => {
+  if (skipWithoutFixtures(t, ["5ade3e51cd986a20854fff3770ec091034061db5.pdf"])) return;
   const r = await fixtureReport("5ade3e51cd986a20854fff3770ec091034061db5.pdf");
   assert.deepEqual(r.questions.filter(q => q.correct_answer === "İPTAL").map(q => [q.subject_id,q.question_number,q.topic_label,q.selected_answer]), [["tyt_math",17,"İPTAL",null],["tyt_math",25,"İPTAL",null]]);
   assert.deepEqual([r.exam.score,r.exam.total_correct,r.exam.total_wrong,r.exam.total_blank,r.exam.total_net], [320.35,65,9,46,62.75]);

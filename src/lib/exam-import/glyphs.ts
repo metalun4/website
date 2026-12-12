@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { PDFDocument, PDFDict, PDFArray, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import { MAX_STREAM_BYTES, reserveDecodeBytes } from "./decode-budget";
 import "./pdf-lib-budget";
 import { ImportError } from "./types";
 
@@ -48,17 +49,26 @@ function glyphDigest(b: Buffer, gid: number): string | null {
   while (end > start && b[glyf.offset + end - 1] === 0) end--;
   return createHash("sha256").update(b.subarray(glyf.offset + start, glyf.offset + end)).digest("hex");
 }
+function hasDamagedBfchar(cmap: string): boolean {
+  for (const [, body] of cmap.matchAll(/\bbeginbfchar\b([\s\S]*?)\bendbfchar\b/g)) {
+    for (const [, , dstHex] of body.matchAll(/<([\da-f]+)>\s*<([\da-f]+)>/gi)) {
+      if (dstHex === "0000") return true;
+    }
+  }
+  return false;
+}
+
 export async function repairGlyphs(bytes: Uint8Array) {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
   if (doc.isEncrypted) throw new ImportError("ENCRYPTED", "Şifreli PDF desteklenmiyor.");
-  if (doc.getPageCount() !== 2) throw new ImportError("FORMAT", "Yalnızca iki sayfalık bireysel TYT karneleri destekleniyor. Birleştirilmiş karne yüklemeyin.");
+  if (doc.getPageCount() !== 2) throw new ImportError("FORMAT", "Yalnızca iki sayfalık bireysel TYT veya AYT karneleri destekleniyor. Birleştirilmiş karne yüklemeyin.");
   let repaired = false;
   for (const [, font] of doc.context.enumerateIndirectObjects()) {
     if (!(font instanceof PDFDict)) continue;
     const unicode = font.lookup(PDFName.of("ToUnicode"));
     if (!(unicode instanceof PDFRawStream)) continue;
     const cmap = decoded(unicode).toString("ascii");
-    if (!/<[\da-f]+>\s*<0000>/i.test(cmap)) continue;
+    if (!hasDamagedBfchar(cmap)) continue;
     const descendants = font.lookup(PDFName.of("DescendantFonts"));
     if (!(descendants instanceof PDFArray)) throw new ImportError("FONT", "PDF yazı tipi eşlemesi okunamadı.");
     const descendant = descendants.lookup(0, PDFDict);
@@ -69,18 +79,27 @@ export async function repairGlyphs(bytes: Uint8Array) {
     const cidMap = descendant.lookup(PDFName.of("CIDToGIDMap"));
     const cidBytes = cidMap instanceof PDFRawStream ? decoded(cidMap) : null;
     if (!cidBytes && cidMap?.toString() !== "/Identity") throw new ImportError("FONT", "Desteklenmeyen yazı tipi eşlemesi.");
-    const fixed = cmap.replace(/<([\da-f]+)>\s*<0000>/gi, (_, cidHex: string) => {
-      const cid = parseInt(cidHex, 16);
-      if (cidBytes && cid * 2 + 2 > cidBytes.length) throw new ImportError("FONT", "Geçersiz yazı tipi karakteri.");
-      const gid = cidBytes ? cidBytes.readUInt16BE(cid * 2) : cid;
-      const digest = glyphDigest(data, gid);
-      const text = digest && glyphText[digest];
-      if (!text) throw new ImportError("FONT", "PDF içinde doğrulanamayan karakterler var. Metin içeren yeni bir karne dışa aktarın.");
-      repaired = true;
-      const hex = [...text].map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
-      return `<${cidHex}> <${hex}>`;
+    // Restrict replacements to paired entries inside beginbfchar..endbfchar so beginbfrange and cross-line tokens are untouched.
+    const fixed = cmap.replace(/\bbeginbfchar\b([\s\S]*?)\bendbfchar\b/g, (_block, body: string) => {
+      const updated = body.replace(/<([\da-f]+)>(\s*)<([\da-f]+)>/gi, (entry, cidHex: string, space: string, dstHex: string) => {
+        if (dstHex !== "0000") return entry;
+        const cid = parseInt(cidHex, 16);
+        if (cidBytes && cid * 2 + 2 > cidBytes.length) throw new ImportError("FONT", "Geçersiz yazı tipi karakteri.");
+        const gid = cidBytes ? cidBytes.readUInt16BE(cid * 2) : cid;
+        const digest = glyphDigest(data, gid);
+        const text = digest && glyphText[digest];
+        if (!text) throw new ImportError("FONT", "PDF içinde doğrulanamayan karakterler var. Metin içeren yeni bir karne dışa aktarın.");
+        repaired = true;
+        const hex = [...text].map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+        return `<${cidHex}>${space}<${hex}>`;
+      });
+      return `beginbfchar${updated}endbfchar`;
     });
     font.set(PDFName.of("ToUnicode"), doc.context.register(doc.context.flateStream(fixed)));
   }
-  return { bytes: repaired ? await doc.save({ useObjectStreams: false }) : bytes, repaired };
+  if (!repaired) return { bytes, repaired: false };
+  const saved = await doc.save({ useObjectStreams: false });
+  if (saved.byteLength > MAX_STREAM_BYTES) throw new ImportError("LIMIT", "PDF akış boyutu sınırı aşıldı.");
+  reserveDecodeBytes(saved.byteLength);
+  return { bytes: saved, repaired: true };
 }

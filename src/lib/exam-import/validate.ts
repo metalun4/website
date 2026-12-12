@@ -2,11 +2,19 @@ import { AYT_SUBJECTS, AYT_TRACK_SECTIONS, ImportError, SUBJECTS, type AytTrack,
 import { isCalendarDate, normalizeTopic, solutionUrl, timestampParts } from "./normalize";
 
 function ensure(ok: unknown, message: string): asserts ok { if (!ok) throw new ImportError("VALIDATION", message); }
+function hasTwoDecimals(value: number) {
+  return Number.isFinite(value) && Math.round(value * 100) / 100 === value;
+}
+
+function validOptionalHeader(value: string | null) {
+  return value === null || (value.length <= 300 && !/[\u0000\ufffd\p{Cc}]/u.test(value));
+}
+
 function counts(row: Counts) {
   ensure([row.question_count, row.correct_count, row.wrong_count, row.blank_count].every(n => Number.isInteger(n) && n >= 0), "Soru sayıları geçersiz.");
   ensure(row.correct_count + row.wrong_count + row.blank_count === row.question_count, "Doğru, yanlış ve boş sayıları toplamı tutmuyor.");
   ensure(row.net === row.correct_count - row.wrong_count / 4, "Net değeri cevap sayılarıyla uyuşmuyor.");
-  ensure(row.average_net === null || (Number.isFinite(row.average_net) && row.average_net >= -row.question_count / 4 && row.average_net <= row.question_count), "Ortalama net geçersiz.");
+  ensure(row.average_net === null || (hasTwoDecimals(row.average_net) && row.average_net >= -row.question_count / 4 && row.average_net <= row.question_count), "Ortalama net geçersiz.");
 }
 export function answerCounts(qs: ParsedQuestion[]): Counts {
   const correct_count = qs.filter(q => q.correct_answer === "İPTAL" || q.selected_answer === q.correct_answer).length;
@@ -22,7 +30,7 @@ function reconcile(result: Counts, questions: ParsedQuestion[], message: string)
 }
 
 function validScore(score: number | null) {
-  return score === null || (Number.isFinite(score) && score >= 0 && score <= 9999.99);
+  return score === null || (hasTwoDecimals(score) && score >= 0 && score <= 9999.99);
 }
 
 function validateRankings(rankings: Ranking[]) {
@@ -32,7 +40,8 @@ function validateRankings(rankings: Ranking[]) {
 
 export function validateExam(report: ParsedExam): void {
   const e = report.exam;
-  ensure((e.exam_type === "TYT" || e.exam_type === "AYT") && e.name.trim().length > 0 && e.name.length <= 300 && !/[\u0000\ufffd]/.test(e.name), "Sınav başlığı okunamadı.");
+  ensure((e.exam_type === "TYT" || e.exam_type === "AYT") && e.name.trim().length > 0 && e.name.length <= 300 && !/[\u0000\ufffd\p{Cc}]/u.test(e.name), "Sınav başlığı okunamadı.");
+  ensure(validOptionalHeader(e.institution_name) && validOptionalHeader(e.class_label), "Sınav üst bilgisi geçersiz.");
   ensure(isCalendarDate(e.exam_date), "Sınav tarihi geçersiz.");
   ensure(e.report_generated_at === null || timestampParts(e.report_generated_at), "Rapor oluşturulma tarihi geçersiz.");
   ensure(validScore(e.score), "Puan geçersiz.");
